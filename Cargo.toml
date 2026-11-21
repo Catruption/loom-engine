@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*"]
+members = ["crates/*", "examples/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,18 +10,22 @@ rust-version = "1.79"
 
 [workspace.dependencies]
 # math
-glam = "0.29"
+glam = { version = "0.29", features = ["serde"] }
 # core
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # render
+macroquad = "0.4"
+# macroquad enables only PNG/TGA decoding; classic places ship JPEG sky faces.
+image = { version = "0.24", default-features = false, features = ["jpeg"] }
 wgpu = "23"
 winit = "0.30"
+quick-xml = "0.41"
 # viewer
 egui = "0.29"
 eframe = "0.29"
 # assets
-zip = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 # audio
 kira = "0.9"
 # logging

@@ -6,3 +6,5 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+prim-core = { path = "../prim-core" }
+prim-math = { path = "../prim-math" }

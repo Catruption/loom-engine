@@ -1,0 +1,20 @@
+[package]
+name = "prim-scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prim-body = { path = "../prim-body" }
+prim-chunk = { path = "../prim-chunk" }
+prim-core = { path = "../prim-core" }
+prim-math = { path = "../prim-math" }
+prim-physics = { path = "../prim-physics" }
+prim-property = { path = "../prim-property" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+prim-anim = { path = "../prim-anim" }
+prim-legacy-import = { path = "../prim-legacy-import" }

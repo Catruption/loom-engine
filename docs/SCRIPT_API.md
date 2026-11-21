@@ -1,0 +1,5 @@
+# Script host API
+
+Scripts receive timestamped `ScriptEvent`s through `ScriptDispatcher` and a `ScriptApi`. Instances are indexed by owner entity and named routes such as `action:Use`, `contact`, and `timer:RoundEnd`. A `ScriptRuntime` adapter implements language-specific invocation. The API provides capability-based entity queries and read-only inspection through host-defined property paths, then queues typed `WorldCommand`s for the end of the current simulation phase. Commands cover spawning a recipe, setting pose or a property, applying force or impulse, creating/removing a generic relation, despawning, and emitting a named event.
+
+The command vocabulary targets entity capabilities and relationships rather than `Weapon`, `Vehicle`, or `Player` classes. A tool script can spawn or attach its own entity, respond to an input action, and emit events; the host decides which language runtime implements `ScriptRuntime` and how asset recipes resolve. Legacy script source is preserved for this boundary, but no Lua/Luau interpreter is bundled yet.

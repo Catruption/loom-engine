@@ -1,0 +1,15 @@
+[package]
+name = "hello-chunk"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "hello-chunk"
+path = "src/main.rs"
+
+[dependencies]
+macroquad = { workspace = true }
+prim-math = { path = "../../crates/prim-math" }
+prim-core = { path = "../../crates/prim-core" }
+prim-render = { path = "../../crates/prim-render" }
+prim-chunk = { path = "../../crates/prim-chunk" }

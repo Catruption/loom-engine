@@ -1,0 +1,18 @@
+[package]
+name = "prim-property"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prim-anim = { path = "../prim-anim" }
+prim-body = { path = "../prim-body" }
+prim-core = { path = "../prim-core" }
+prim-math = { path = "../prim-math" }
+prim-physics = { path = "../prim-physics" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+prim-chunk = { path = "../prim-chunk" }

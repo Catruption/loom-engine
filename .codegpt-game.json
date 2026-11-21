@@ -1,0 +1,14 @@
+{
+  "name": "prim-play-classic",
+  "engine": "generic",
+  "build": {
+    "cmd": "cargo build --release -p play-classic --bin play-classic"
+  },
+  "launch": {
+    "cmd": "./target/release/play-classic",
+    "args": ["${MAP}"]
+  },
+  "log": { "stdout": true },
+  "sourceRoots": ["crates", "examples/play-classic/src"],
+  "vars": { "MAP": "/run/media/cashmere/Creationism/Games/emulation/novetus-windows/maps/Maps released by year/2011/2011 - Chaos Canyon.rbxl" }
+}

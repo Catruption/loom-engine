@@ -1,0 +1,14 @@
+[package]
+name = "prim-effect"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prim-anim = { path = "../prim-anim" }
+prim-chunk = { path = "../prim-chunk" }
+prim-core = { path = "../prim-core" }
+prim-math = { path = "../prim-math" }
+prim-physics = { path = "../prim-physics" }
+prim-property = { path = "../prim-property" }

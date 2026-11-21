@@ -1,0 +1,10 @@
+[package]
+name = "prim-script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prim-core = { path = "../prim-core" }
+prim-math = { path = "../prim-math" }

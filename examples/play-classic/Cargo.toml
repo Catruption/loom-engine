@@ -1,0 +1,26 @@
+[package]
+name = "play-classic"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "play-classic"
+path = "src/main.rs"
+
+[dependencies]
+macroquad = { workspace = true }
+image = { workspace = true }
+prim-chunk = { path = "../../crates/prim-chunk" }
+prim-anim = { path = "../../crates/prim-anim" }
+prim-body = { path = "../../crates/prim-body" }
+prim-camera = { path = "../../crates/prim-camera" }
+prim-core = { path = "../../crates/prim-core" }
+prim-effect = { path = "../../crates/prim-effect" }
+prim-input = { path = "../../crates/prim-input" }
+prim-legacy-humanoid = { path = "../../crates/prim-legacy-humanoid" }
+prim-legacy-import = { path = "../../crates/prim-legacy-import" }
+prim-math = { path = "../../crates/prim-math" }
+prim-physics = { path = "../../crates/prim-physics" }
+prim-property = { path = "../../crates/prim-property" }
+prim-render = { path = "../../crates/prim-render" }
+prim-scene = { path = "../../crates/prim-scene" }

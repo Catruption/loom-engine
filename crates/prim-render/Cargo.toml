@@ -6,3 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+macroquad = { workspace = true }
+prim-math = { path = "../prim-math" }
+prim-chunk = { path = "../prim-chunk" }

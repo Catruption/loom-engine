@@ -1,0 +1,14 @@
+[package]
+name = "prim-legacy-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+quick-xml = { workspace = true }
+prim-asset = { path = "../prim-asset" }
+prim-chunk = { path = "../prim-chunk" }
+prim-math = { path = "../prim-math" }
+serde = { workspace = true }
+serde_json = { workspace = true }
