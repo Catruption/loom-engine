@@ -3,7 +3,7 @@
 use prim_body::{Body, CollisionSettings};
 use prim_chunk::{BoxChunk, Chunk};
 use prim_core::Tick;
-use prim_legacy_humanoid::LegacyHumanoid;
+use prim_legacy_humanoid::{LegacyAnimation, LegacyHumanoid};
 use prim_legacy_import::import_roblox_xml;
 use prim_math::{Frame, Pose, Quat, Vec3};
 use prim_physics::{step_world, AxisConstraint, Constraint, ConstraintAxis, ConstraintBinding};
@@ -54,6 +54,38 @@ fn resting_box_does_not_spin_on_its_contact_edge() {
 }
 
 #[test]
+fn wall_press_does_not_spiral_from_contact_torque() {
+    // Source `SimBody` bleeds contact-induced angular momentum every kernel
+    // step. With no damping, a box pressed into a wall precesses instead of
+    // settling; that is the spiral wobble seen on small parts and walls.
+    let mut wall = Body::immovable(Chunk::Box(BoxChunk::new(Vec3::new(1.0, 20.0, 20.0)))).unwrap();
+    wall.motion.pose.position = Vec3::new(2.0, 0.0, 0.0);
+    wall.collision.friction = 0.3;
+    let mut block = Body::with_mass(Chunk::Box(BoxChunk::cube(1.0)), 1.0).unwrap();
+    block.motion.pose.position = Vec3::new(1.45, 0.0, 0.0);
+    block.motion.angular_velocity = Vec3::new(0.0, 4.0, 0.0);
+    let mut bodies = vec![wall, block];
+
+    for _ in 0..120u64 {
+        bodies[1].apply_force(Vec3::new(20.0, 0.0, 0.0));
+        step_world(&mut bodies, &[], 1.0 / 60.0, Vec3::ZERO, 8);
+    }
+
+    let block = &bodies[1];
+    assert!(block.motion.pose.position.x < 1.05, "block passed the wall: {:?}", block.motion.pose.position);
+    assert!(
+        block.motion.angular_velocity.x.abs() < 0.3 && block.motion.angular_velocity.z.abs() < 0.3,
+        "wall contact induced pitch/roll spiral: {:?}",
+        block.motion.angular_velocity
+    );
+    assert!(
+        block.motion.angular_velocity.y.abs() < 1.2,
+        "contact spin did not decay at the source rate: {:?}",
+        block.motion.angular_velocity
+    );
+}
+
+#[test]
 fn legacy_rig_walk_drives_track_their_targets() {
     let mut scene = empty_scene();
     let rig = LegacyHumanoid::spawn(
@@ -100,18 +132,30 @@ fn legacy_rig_walk_drives_track_their_targets() {
         let mut constraints = constraint_bindings_from(&parts, &scene.relations);
         constraints.push(upright(rig.root_body_index, world));
         step_world(&mut bodies, &constraints, 1.0 / 60.0, Vec3::new(0.0, -196.2, 0.0), 8);
+        // Gameplay and the definition viewer both project the generic solve
+        // back onto the source's welded frames after each step. Keep the test
+        // on that same path instead of asserting against a raw intermediate.
+        rig.stabilize_assembly(&mut bodies);
 
         if tick % 20 != 19 || speed == 0.0 {
             continue;
         }
 
         let mut worst_joint_gap = 0.0_f32;
+        let mut worst_joint = String::new();
         for (source, target, data) in &joint_defs {
             let a = bodies[entity_to_body[source]].motion.pose.compose(data.source_anchor);
             let b = bodies[entity_to_body[target]].motion.pose.compose(data.target_anchor);
-            worst_joint_gap = worst_joint_gap.max((a.position - b.position).length());
+            let gap = (a.position - b.position).length();
+            if gap > worst_joint_gap {
+                worst_joint_gap = gap;
+                worst_joint = format!("{:?} -> {:?}: a={:?} b={:?}", data.path.last(), target, a.position, b.position);
+            }
         }
-        assert!(worst_joint_gap < 0.2, "joints should stay attached at tick {tick}");
+        assert!(
+            worst_joint_gap < 0.2,
+            "joints should stay attached at tick {tick}: {worst_joint} gap={worst_joint_gap}"
+        );
 
         for relation in scene.relations.iter() {
             let Some(drive) = relation.data.constraint.drives[3] else { continue };
@@ -138,6 +182,85 @@ fn legacy_rig_walk_drives_track_their_targets() {
                 drive.target
             );
         }
+    }
+}
+
+#[test]
+fn animation_drives_do_not_translate_the_assembly() {
+    // Same viewer-shaped loop: a real floor, zero wish, and the source ground
+    // servo. The only horizontal input is the exact clip's joint motors, so any
+    // root travel is animation reaction leaking through the constraint solve.
+    let xml = r#"
+<roblox>
+  <Item class="Workspace" referent="VIEWER_WORKSPACE">
+    <Properties><string name="Name">Workspace</string></Properties>
+    <Item class="Part" referent="VIEWER_GROUND">
+      <Properties>
+        <string name="Name">ViewerGround</string>
+        <Vector3 name="size"><X>40</X><Y>1</Y><Z>40</Z></Vector3>
+        <CFrame name="CFrame"><X>0</X><Y>-1</Y><Z>0</Z></CFrame>
+        <bool name="Anchored">true</bool>
+        <bool name="CanCollide">true</bool>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>
+"#;
+    let map = import_roblox_xml(xml).unwrap();
+    let bytes = map.scene_json_bytes().unwrap();
+    let mut scene = load_scene_json(&bytes).unwrap();
+    let mut rig = LegacyHumanoid::spawn(
+        &mut scene,
+        Pose { position: Vec3::new(0.0, 3.0, 0.0), frame: Frame::IDENTITY },
+    );
+
+    let parts = scene.parts.clone();
+    let mut constraints = constraint_bindings_from(&parts, &scene.relations);
+    let mount_index = scene.bodies.len();
+    let mut mount = Body::immovable(Chunk::Box(BoxChunk::cube(1.0))).unwrap();
+    mount.collision.solve_contacts = false;
+    mount.collision.queryable = false;
+    mount.collision.report_overlaps = false;
+    scene.bodies.push(mount);
+    constraints.push(upright(rig.root_body_index, mount_index));
+
+    let mut bodies = scene.bodies;
+    let mut values = HashMap::new();
+    let duration = LegacyAnimation::Jump.duration_micros().max(1);
+    for tick in 0..480u64 {
+        rig.preview_animation(LegacyAnimation::Jump, (tick * 16_667) % duration);
+        rig.apply_motion(
+            Tick(tick),
+            60,
+            1.0,
+            &mut prim_core::ComponentStore::new(),
+            &mut AnimatedRelations(&mut scene.relations),
+            &mut values,
+        )
+        .unwrap();
+        let floor_hit = rig.floor_ray(&bodies).is_some();
+        rig.service_motion(&mut bodies, Vec3::ZERO, floor_hit);
+        step_world(
+            &mut bodies,
+            &constraints,
+            1.0 / 60.0,
+            Vec3::new(0.0, -196.2, 0.0),
+            8,
+        );
+        rig.stabilize_assembly(&mut bodies);
+
+        let root = &bodies[rig.root_body_index].motion;
+        assert!(
+            Vec3::new(root.linear_velocity.x, 0.0, root.linear_velocity.z).length() < 0.5,
+            "animation motors translated the root to {:.3} at tick {tick}: {:?}",
+            root.pose.position,
+            root.linear_velocity
+        );
+        assert!(
+            Vec3::new(root.pose.position.x, 0.0, root.pose.position.z).length() < 1.0,
+            "animation motors walked the root to {:?} at tick {tick}",
+            root.pose.position
+        );
     }
 }
 

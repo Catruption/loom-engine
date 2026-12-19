@@ -23,12 +23,16 @@ async fn main() {
             position: Vec3::new(-1.5, 0.0, 0.0),
             rotation: Mat4::IDENTITY,
             scale: Vec3::ONE,
+            surface_overlay: false,
+            hardware_repeat: false,
         },
         RenderObject {
             mesh: prim_render::mesh_from_chunk(&sphere_chunk.to_mesh()),
             position: Vec3::new(1.5, 0.0, 0.0),
             rotation: Mat4::IDENTITY,
             scale: Vec3::ONE,
+            surface_overlay: false,
+            hardware_repeat: false,
         },
     ];
 

@@ -190,7 +190,8 @@ pub struct MotionDrive {
 
 /// Collision participation is independent from mass and motion. Friction is
 /// authored contact data; zero friction keeps a driven assembly from sticking
-/// to the floor while its joints are swinging.
+/// to the floor while its joints are swinging. The default is source
+/// `PartInstance::defaultFriction()` (0.3), not a generic neutral coefficient.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CollisionSettings {
     pub solve_contacts: bool,
@@ -208,7 +209,7 @@ impl Default for CollisionSettings {
             solve_contacts: true,
             queryable: true,
             report_overlaps: false,
-            friction: 0.5,
+            friction: 0.3,
             group: 0,
         }
     }
@@ -342,4 +343,77 @@ pub fn align_anchor(
     target_world_pose
         .compose(target_anchor.pose)
         .compose(moving_anchor.pose.inverse())
+}
+
+/// A generic reference to a frame.
+///
+/// This is the "attach to this" primitive: a consumer can point at a world pose
+/// or at a named anchor/hardpoint on an owner. Bones/handles/hardpoints can all
+/// be exposed as anchors; the resolver does not care what authored them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FrameRef {
+    /// A world-space pose.
+    World(Pose),
+    /// A named local anchor on the owning frame.
+    Anchor(String),
+}
+
+impl FrameRef {
+    pub fn world(pose: Pose) -> Self {
+        Self::World(pose)
+    }
+
+    pub fn anchor(id: impl Into<String>) -> Self {
+        Self::Anchor(id.into())
+    }
+
+    /// Resolve to a world-space pose.
+    ///
+    /// `owner_world_pose` is the pose of the entity/member that owns `anchors`.
+    /// For `World`, the owner pose is ignored.
+    pub fn resolve(&self, owner_world_pose: Pose, anchors: &AnchorSet) -> Option<Pose> {
+        match self {
+            Self::World(pose) => Some(*pose),
+            Self::Anchor(id) => anchors.get(id).map(|anchor| owner_world_pose.compose(anchor.pose)),
+        }
+    }
+}
+
+/// A frame reference plus a local offset.
+///
+/// `resolve` composes `base.compose(offset)`, so offset position/rotation are
+/// applied in the resolved base frame. This covers "attach to this hardpoint,
+/// but rotated/offset a bit" without special-casing any consumer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameBinding {
+    pub source: FrameRef,
+    pub offset: Pose,
+}
+
+impl FrameBinding {
+    pub fn from_source(source: FrameRef) -> Self {
+        Self {
+            source,
+            offset: Pose::IDENTITY,
+        }
+    }
+
+    pub fn world(pose: Pose) -> Self {
+        Self::from_source(FrameRef::World(pose))
+    }
+
+    pub fn anchor(id: impl Into<String>) -> Self {
+        Self::from_source(FrameRef::Anchor(id.into()))
+    }
+
+    pub fn with_offset(mut self, offset: Pose) -> Self {
+        self.offset = offset;
+        self
+    }
+
+    pub fn resolve(&self, owner_world_pose: Pose, anchors: &AnchorSet) -> Option<Pose> {
+        self.source
+            .resolve(owner_world_pose, anchors)
+            .map(|base| base.compose(self.offset))
+    }
 }

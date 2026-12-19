@@ -14,7 +14,7 @@ use prim_body::{Anchor, AnchorSet, Body, CollisionSettings, MassProperties};
 use prim_chunk::{BoxChunk, Chunk, CylinderChunk, SphereChunk, WedgeChunk};
 use prim_core::{Entity, EntityAllocator, RelationStore};
 use prim_math::{Pose, Quat, Vec3};
-use prim_physics::{AxisConstraint, AxisDrive, Constraint, ConstraintAxis, ConstraintBinding};
+use prim_physics::{AxisConstraint, AxisDrive, Constraint, ConstraintAxis, ConstraintBinding, DriveReaction};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -65,6 +65,9 @@ pub struct LoadedPart {
     /// assets (for example StarterPack tools) keep their entity and anchors but
     /// are inert until a mechanism explicitly places them in the world.
     pub simulated: bool,
+    /// Authored legacy surface types, retained so renderers can derive face
+    /// patterns without returning to the source place.
+    pub surfaces: [u8; 6],
     pub anchors: AnchorSet,
 }
 
@@ -335,12 +338,16 @@ struct ScenePart {
     shape: SceneShape,
     position: [f32; 3],
     rotation: [f32; 4],
+    #[serde(default = "default_part_friction")]
+    friction: f32,
     #[serde(default)]
     anchored: bool,
     #[serde(default = "default_true")]
     can_collide: bool,
     #[serde(default = "default_true")]
     simulated: bool,
+    #[serde(default = "default_surfaces")]
+    surfaces: [u8; 6],
 }
 
 #[derive(Deserialize)]
@@ -369,6 +376,8 @@ struct SceneJoint {
 }
 
 fn default_true() -> bool { true }
+fn default_part_friction() -> f32 { 0.3 }
+fn default_surfaces() -> [u8; 6] { [0; 6] }
 
 // ---- Errors ----------------------------------------------------------------
 
@@ -447,7 +456,7 @@ pub fn load_scene_json(bytes: &[u8]) -> Result<LoadedScene, SceneLoadError> {
             solve_contacts: part.can_collide && part.simulated,
             queryable: part.simulated,
             report_overlaps: false,
-            friction: 0.5,
+            friction: part.friction,
             group: 0,
         };
         let entity = entities.spawn();
@@ -461,6 +470,7 @@ pub fn load_scene_json(bytes: &[u8]) -> Result<LoadedScene, SceneLoadError> {
             body_index: index,
             anchored: part.anchored,
             simulated: part.simulated,
+            surfaces: part.surfaces,
             anchors: AnchorSet::new(),
         });
         // Paths can repeat in a Roblox place (two children named "Part" under
@@ -690,6 +700,10 @@ fn constraint_for(joint: &SceneJoint, source: Pose, target: Pose) -> Constraint 
         if let Some(angle) = joint.desired_angle {
             let max_velocity = joint.max_velocity.unwrap_or(1.0).abs().max(0.01);
             let stiffness = 100.0_f32;
+            // A source Motor6D sets the child's local frame; it does not apply a
+            // counter-torque to the parent. Keeping the parent kinematic avoids
+            // a walk cycle twisting its own torso while the child still solves
+            // contacts like any other body.
             constraint = constraint.with_drive(
                 ConstraintAxis::AngularZ,
                 AxisDrive {
@@ -697,6 +711,8 @@ fn constraint_for(joint: &SceneJoint, source: Pose, target: Pose) -> Constraint 
                     stiffness,
                     damping: stiffness / max_velocity,
                     max_force: f32::MAX,
+                    max_speed: 20.0,
+                    reaction: DriveReaction::SourceKinematic,
                 },
             );
         }
@@ -773,6 +789,22 @@ mod tests {
         let arm = scene.part_index(&["Rig".into(), "Arm".into()]).unwrap();
         assert!(scene.bodies[arm].mass.inverse_mass > 0.0);
         assert_eq!(scene.part_index_by_referent("RBXHEAD"), Some(2));
+    }
+
+    #[test]
+    fn authored_friction_reaches_the_live_body() {
+        let bytes = br#"{
+            "formatVersion": 2,
+            "parts": [
+                {"name":"Ice","path":["Workspace","Ice"],"shape":{"kind":"box","size":[4,1,4]},
+                 "position":[0,0,0],"rotation":[0,0,0,1],"friction":0.02},
+                {"name":"Default","path":["Workspace","Default"],"shape":{"kind":"box","size":[1,1,1]},
+                 "position":[2,0,0],"rotation":[0,0,0,1]}
+            ]
+        }"#;
+        let scene = load_scene_json(bytes).expect("scene should load");
+        assert!((scene.bodies[0].collision.friction - 0.02).abs() < 1.0e-6);
+        assert!((scene.bodies[1].collision.friction - 0.3).abs() < 1.0e-6);
     }
 
     #[test]

@@ -1,0 +1,12 @@
+[package]
+name = "prim-transport-websocket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prim-boundary = { path = "../prim-boundary" }
+prim-core = { path = "../prim-core" }
+prim-math = { path = "../prim-math" }
+prim-net = { path = "../prim-net" }

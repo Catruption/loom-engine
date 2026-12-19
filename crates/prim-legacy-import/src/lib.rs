@@ -29,6 +29,9 @@ pub struct ImportedPart {
     /// is provenance: it selects the source shader config and exact diffuse
     /// map, never a guessed texture.
     pub material: LegacyMaterial,
+    /// Authored `Friction` property. Source `PartInstance::defaultFriction()`
+    /// is 0.3; Chaos Canyon writes 0.3 explicitly on its parts.
+    pub friction: f32,
     pub transparency: f32,
     pub anchored: bool,
     pub can_collide: bool,
@@ -583,11 +586,15 @@ struct ScenePart {
     position: [f32; 3],
     rotation: [f32; 4],
     color_rgb: [u8; 3],
+    friction: f32,
     transparency: f32,
     anchored: bool,
     can_collide: bool,
     is_spawn: bool,
     simulated: bool,
+    /// Authored legacy `SurfaceType` per face in `NormalId` order. This is
+    /// source data used for both surface joints and visual surface patterns.
+    surfaces: [u8; 6],
 }
 
 #[derive(Serialize)]
@@ -862,11 +869,13 @@ fn build_scene_asset(map: &ImportedMap, script_ids: &[String], tool_ids: &[Strin
             position: part.pose.position.to_array(),
             rotation: part.pose.frame.to_quat().to_array(),
             color_rgb: part.color_rgb,
+            friction: part.friction,
             transparency: part.transparency,
             anchored: part.anchored,
             can_collide: part.can_collide,
             is_spawn: part.is_spawn,
             simulated: part.simulated,
+            surfaces: part.surfaces,
         }
     }).collect();
     let joints = map.joints.iter().map(|joint| SceneJoint {
@@ -1110,6 +1119,25 @@ fn aabb_touches(a: &WeldGeometry, b: &WeldGeometry, tolerance: f32) -> bool {
         && (a.center.y + a.extents.y) >= b.center.y - b.extents.y - tolerance
         && (a.center.z - a.extents.z) <= b.center.z + b.extents.z + tolerance
         && (a.center.z + a.extents.z) >= b.center.z - b.extents.z - tolerance
+}
+
+/// Stable names for the authored legacy `SurfaceType` numeric values.
+/// Values 6-9 are preserved as provenance but have no derived visual pass.
+pub fn surface_type_name(value: u8) -> &'static str {
+    match value {
+        0 => "Smooth",
+        1 => "Glue",
+        2 => "Weld",
+        3 => "Studs",
+        4 => "Inlet",
+        5 => "Universal",
+        6 => "Hinge",
+        7 => "Motor",
+        8 => "SteppingMotor",
+        9 => "Unjoinable",
+        10 => "SmoothNoOutlines",
+        _ => "Unknown",
+    }
 }
 
 fn surfaces_weld(first: u8, second: u8) -> bool {
@@ -1667,6 +1695,10 @@ fn parse_part(item: &XmlNode, class: &str, is_spawn: bool, path: &[String]) -> R
         .and_then(|node| node.text.trim().parse::<u16>().ok())
         .map(LegacyMaterial::from_source)
         .unwrap_or(LegacyMaterial::Plastic);
+    let friction = properties
+        .named_property("Friction")
+        .and_then(|node| node.text.trim().parse::<f32>().ok())
+        .unwrap_or(0.3);
     let name = properties
         .named_property("Name")
         .map(|node| node.text.clone())
@@ -1697,6 +1729,7 @@ fn parse_part(item: &XmlNode, class: &str, is_spawn: bool, path: &[String]) -> R
         pose,
         color_rgb: color,
         material,
+        friction,
         transparency: properties
             .named_property("Transparency")
             .and_then(|node| node.text.trim().parse().ok())
@@ -2198,6 +2231,25 @@ mod tests {
             colors,
             vec![[255, 175, 0], [4, 175, 236], [58, 125, 21]]
         );
+    }
+
+    #[test]
+    fn authored_part_friction_survives_the_scene_round_trip() {
+        let xml = r#"
+<roblox>
+  <Item class="Part" referent="RBXDEFAULT"><Properties><string name="Name">Default</string></Properties></Item>
+  <Item class="Part" referent="RBXICE"><Properties>
+    <string name="Name">Ice</string>
+    <float name="Friction">0.02</float>
+  </Properties></Item>
+</roblox>
+"#;
+        let map = import_roblox_xml(xml).expect("fixture should parse");
+        assert!((map.parts[0].friction - 0.3).abs() < 1.0e-6);
+        assert!((map.parts[1].friction - 0.02).abs() < 1.0e-6);
+
+        let scene: Value = serde_json::from_slice(&map.scene_json_bytes().unwrap()).unwrap();
+        assert!((scene["parts"][1]["friction"].as_f64().unwrap() - 0.02).abs() < 1.0e-6);
     }
 
     #[test]

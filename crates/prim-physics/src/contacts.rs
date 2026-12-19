@@ -24,8 +24,19 @@ pub struct Ray {
 
 impl Ray {
     pub fn new(origin: Vec3, direction: Vec3) -> Option<Self> {
+        if !origin.is_finite() || !direction.is_finite() {
+            return None;
+        }
         let direction = direction.normalize_or_zero();
         (direction.length_squared() > 0.0).then_some(Self { origin, direction })
+    }
+
+    pub fn from_points(origin: Vec3, target: Vec3) -> Option<Self> {
+        Self::new(origin, target - origin)
+    }
+
+    pub fn point_at(self, distance: f32) -> Vec3 {
+        self.origin + self.direction * distance
     }
 }
 
@@ -37,10 +48,45 @@ pub struct RayHit {
     pub normal: Vec3,
 }
 
+/// Generic ray query options.
+///
+/// This keeps call sites explicit about query policy without introducing a
+/// game-specific object model. Callers own ignore/filter semantics.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RayQuery {
+    pub ray: Ray,
+    pub max_distance: f32,
+    /// Require `Body.collision.queryable`. Defaults to true.
+    pub require_queryable: bool,
+    /// Require `Body.collision.solve_contacts`. Defaults to false.
+    pub require_solid: bool,
+}
+
+impl RayQuery {
+    pub fn new(ray: Ray, max_distance: f32) -> Self {
+        Self {
+            ray,
+            max_distance,
+            require_queryable: true,
+            require_solid: false,
+        }
+    }
+
+    pub fn require_queryable(mut self, require_queryable: bool) -> Self {
+        self.require_queryable = require_queryable;
+        self
+    }
+
+    pub fn require_solid(mut self, require_solid: bool) -> Self {
+        self.require_solid = require_solid;
+        self
+    }
+}
+
 /// Return the nearest hit against queryable bodies using the same analytic
 /// shapes consumed by contact generation.
 pub fn raycast_bodies(bodies: &[Body], ray: Ray, max_distance: f32) -> Option<RayHit> {
-    raycast_bodies_filtered(bodies, ray, max_distance, |_, _| true)
+    raycast_bodies_query(bodies, RayQuery::new(ray, max_distance), |_, _| true)
 }
 
 /// Query the nearest accepted body. The filter is generic interaction data:
@@ -50,40 +96,51 @@ pub fn raycast_bodies_filtered<F>(
     bodies: &[Body],
     ray: Ray,
     max_distance: f32,
-    mut accept: F,
+    accept: F,
 ) -> Option<RayHit>
 where
     F: FnMut(usize, &Body) -> bool,
 {
-    if !max_distance.is_finite() || max_distance < 0.0 {
+    raycast_bodies_query(bodies, RayQuery::new(ray, max_distance), accept)
+}
+
+/// Query the nearest accepted body using explicit options.
+pub fn raycast_bodies_query<F>(bodies: &[Body], query: RayQuery, mut accept: F) -> Option<RayHit>
+where
+    F: FnMut(usize, &Body) -> bool,
+{
+    if !query.max_distance.is_finite() || query.max_distance < 0.0 {
         return None;
     }
     let mut nearest = None;
-    for (body_index, body) in bodies
-        .iter()
-        .enumerate()
-        .filter(|(index, body)| body.collision.queryable && accept(*index, body))
-    {
+    for (body_index, body) in bodies.iter().enumerate() {
+        if query.require_queryable && !body.collision.queryable {
+            continue;
+        }
+        if query.require_solid && !body.collision.solve_contacts {
+            continue;
+        }
+        if !accept(body_index, body) {
+            continue;
+        }
         let bounds = body_aabb(body);
-        if ray_aabb(ray, bounds, max_distance).is_none() {
+        if ray_aabb(query.ray, bounds, query.max_distance).is_none() {
             continue;
         }
         let hit = match body.shape {
-            Chunk::Sphere(sphere) => ray_sphere(ray, body.motion.pose.position, sphere.radius),
-            Chunk::Box(shape) => ray_box(ray, body.motion.pose, shape.size * 0.5),
-            Chunk::Wedge(shape) => ray_box(ray, body.motion.pose, shape.size * 0.5),
-            Chunk::Cylinder(shape) => ray_box(
-                ray,
-                body.motion.pose,
-                Vec3::new(shape.radius.abs(), shape.height.abs() * 0.5, shape.radius.abs()),
-            ),
+            Chunk::Sphere(sphere) => ray_sphere(query.ray, body.motion.pose.position, sphere.radius),
+            Chunk::Box(shape) => ray_box(query.ray, body.motion.pose, shape.size * 0.5),
+            Chunk::Wedge(shape) => ray_wedge(query.ray, body.motion.pose, shape.size * 0.5),
+            Chunk::Cylinder(shape) => ray_cylinder(query.ray, body.motion.pose, shape.radius.abs(), shape.height.abs() * 0.5),
         };
         let Some(hit) = hit else { continue };
-        if hit.0 <= max_distance && nearest.map_or(true, |current: RayHit| hit.0 < current.distance) {
+        if hit.0 <= query.max_distance
+            && nearest.map_or(true, |current: RayHit| hit.0 < current.distance)
+        {
             nearest = Some(RayHit {
                 body_index,
                 distance: hit.0,
-                position: ray.origin + ray.direction * hit.0,
+                position: query.ray.origin + query.ray.direction * hit.0,
                 normal: hit.1,
             });
         }
@@ -164,6 +221,163 @@ fn ray_box(ray: Ray, pose: Pose, half: Vec3) -> Option<(f32, Vec3)> {
     Some((distance, rotation * normal))
 }
 
+
+fn ray_wedge(ray: Ray, pose: Pose, half: Vec3) -> Option<(f32, Vec3)> {
+    let rotation = pose.frame.to_quat();
+    let origin = rotation.conjugate() * (ray.origin - pose.position);
+    let direction = rotation.conjugate() * ray.direction;
+
+    // Wedge vertices in local space match prim_chunk::WedgeChunk:
+    // (-x,-y,+z), (+x,-y,+z), (+x,+y,+z), (-x,-y,-z), (+x,-y,-z), (+x,+y,-z)
+    let planes: [(Vec3, f32); 4] = [
+        (Vec3::Z, half.z),      // front
+        (Vec3::NEG_Z, half.z),  // back
+        (Vec3::NEG_Y, half.y),  // bottom
+        (Vec3::X, half.x),      // right
+    ];
+    // Slope face through (-x,-y,+z),(+x,+y,+z),(+x,+y,-z),(-x,-y,-z)
+    let slope = if half.x.abs() + half.y.abs() > 1.0e-6 {
+        Vec3::new(-half.y, half.x, 0.0).normalize()
+    } else {
+        Vec3::Y
+    };
+    let slope_d = slope.dot(Vec3::new(-half.x, -half.y, half.z));
+
+    let mut near = 0.0_f32;
+    let mut far = f32::INFINITY;
+    let mut near_normal = Vec3::ZERO;
+    let mut far_normal = Vec3::ZERO;
+
+    let mut check = |normal: Vec3, d: f32| -> bool {
+        let dist = normal.dot(origin) - d;
+        let denom = normal.dot(direction);
+        if denom.abs() < 1.0e-8 {
+            return dist <= 1.0e-6;
+        }
+        let t = -dist / denom;
+        if denom < 0.0 {
+            if t > near { near = t; near_normal = normal; }
+        } else {
+            if t < far { far = t; far_normal = normal; }
+        }
+        near <= far + 1.0e-6
+    };
+
+    for (normal, d) in planes {
+        if !check(normal, d) { return None; }
+    }
+    if !check(slope, slope_d) { return None; }
+
+    let (distance, normal) = if near > 1.0e-8 { (near, near_normal) } else { (far, far_normal) };
+    if distance < 0.0 || !distance.is_finite() { return None; }
+    Some((distance, rotation * normal))
+}
+fn ray_cylinder(ray: Ray, pose: Pose, radius: f32, half_height: f32) -> Option<(f32, Vec3)> {
+    if !radius.is_finite() || !half_height.is_finite() || radius <= 0.0 || half_height <= 0.0 {
+        return None;
+    }
+    let rotation = pose.frame.to_quat();
+    let origin = rotation.conjugate() * (ray.origin - pose.position);
+    let direction = rotation.conjugate() * ray.direction;
+
+    let mut best_t = f32::INFINITY;
+    let mut best_normal = Vec3::ZERO;
+
+    // Side surface: |(o + d*t).xz|^2 = r^2
+    let a = direction.x * direction.x + direction.z * direction.z;
+    let b = 2.0 * (origin.x * direction.x + origin.z * direction.z);
+    let c = origin.x * origin.x + origin.z * origin.z - radius * radius;
+    if a > 1.0e-8 {
+        let discriminant = b * b - 4.0 * a * c;
+        if discriminant >= 0.0 {
+            let sqrt = discriminant.sqrt();
+            let inv = 0.5 / a;
+            for t in [(-b - sqrt) * inv, (-b + sqrt) * inv] {
+                if t < 0.0 || t >= best_t {
+                    continue;
+                }
+                let y = origin.y + direction.y * t;
+                if y >= -half_height - 1.0e-6 && y <= half_height + 1.0e-6 {
+                    let point = origin + direction * t;
+                    let normal = Vec3::new(point.x, 0.0, point.z).normalize_or_zero();
+                    if normal.length_squared() > 0.0 {
+                        best_t = t;
+                        best_normal = normal;
+                    }
+                }
+            }
+        }
+    }
+
+    // Caps: planes y=+h and y=-h, within disk radius.
+    if direction.y.abs() > 1.0e-8 {
+        for (cap_y, normal) in [(half_height, Vec3::Y), (-half_height, Vec3::NEG_Y)] {
+            let t = (cap_y - origin.y) / direction.y;
+            if t < 0.0 || t >= best_t {
+                continue;
+            }
+            let point = origin + direction * t;
+            if point.x * point.x + point.z * point.z <= radius * radius + 1.0e-6 {
+                best_t = t;
+                best_normal = normal;
+            }
+        }
+    }
+
+    if !best_t.is_finite() {
+        // Inside-origin: return exit like box/sphere do.
+        let inside = origin.y >= -half_height
+            && origin.y <= half_height
+            && origin.x * origin.x + origin.z * origin.z <= radius * radius;
+        if !inside {
+            return None;
+        }
+        let mut exit_t = f32::INFINITY;
+        let mut exit_normal = Vec3::ZERO;
+        if a > 1.0e-8 {
+            let discriminant = b * b - 4.0 * a * c;
+            if discriminant >= 0.0 {
+                let sqrt = discriminant.sqrt();
+                let inv = 0.5 / a;
+                for t in [(-b - sqrt) * inv, (-b + sqrt) * inv] {
+                    if t < 0.0 || t >= exit_t {
+                        continue;
+                    }
+                    let y = origin.y + direction.y * t;
+                    if y >= -half_height - 1.0e-6 && y <= half_height + 1.0e-6 {
+                        let point = origin + direction * t;
+                        let normal = Vec3::new(point.x, 0.0, point.z).normalize_or_zero();
+                        if normal.length_squared() > 0.0 {
+                            exit_t = t;
+                            exit_normal = normal;
+                        }
+                    }
+                }
+            }
+        }
+        if direction.y.abs() > 1.0e-8 {
+            for (cap_y, normal) in [(half_height, Vec3::Y), (-half_height, Vec3::NEG_Y)] {
+                let t = (cap_y - origin.y) / direction.y;
+                if t < 0.0 || t >= exit_t {
+                    continue;
+                }
+                let point = origin + direction * t;
+                if point.x * point.x + point.z * point.z <= radius * radius + 1.0e-6 {
+                    exit_t = t;
+                    exit_normal = normal;
+                }
+            }
+        }
+        if !exit_t.is_finite() {
+            return None;
+        }
+        best_t = exit_t;
+        best_normal = exit_normal;
+    }
+
+    Some((best_t, rotation * best_normal))
+}
+
 fn axis_vector(index: usize) -> Vec3 {
     match index { 0 => Vec3::X, 1 => Vec3::Y, _ => Vec3::Z }
 }
@@ -175,17 +389,26 @@ pub fn step_bodies(bodies: &mut [Body], dt: f32, gravity: Vec3, solver_iteration
     crate::step_world(bodies, &[], dt, gravity, solver_iterations)
 }
 
+/// Integrate bodies, then generate contacts with a sweep-and-prune broadphase.
+/// An awake mask can skip integration and sleeping-sleeping pairs; a body
+/// outside the mask is treated as awake.
 pub(crate) fn integrate_and_find_contacts(
     bodies: &mut [Body],
     dt: f32,
     gravity: Vec3,
     roots: &[usize],
+    awake: Option<&[bool]>,
 ) -> Vec<Contact> {
     if !dt.is_finite() || dt <= 0.0 {
         return Vec::new();
     }
-    for body in bodies.iter_mut() {
-        integrate_body(body, dt, gravity);
+    let is_awake = |index: usize| {
+        awake.map_or(true, |mask| mask.get(index).copied().unwrap_or(true))
+    };
+    for (index, body) in bodies.iter_mut().enumerate() {
+        if is_awake(index) {
+            integrate_body(body, dt, gravity);
+        }
     }
 
     let mut proxies: Vec<_> = bodies
@@ -204,6 +427,9 @@ pub(crate) fn integrate_and_find_contacts(
                 break;
             }
             if !bounds_a.overlaps(bounds_b) || (a < roots.len() && b < roots.len() && roots[a] == roots[b]) {
+                continue;
+            }
+            if !is_awake(a) && !is_awake(b) {
                 continue;
             }
             let group_a = bodies[a].collision.group;
@@ -264,12 +490,26 @@ fn body_aabb(body: &Body) -> Aabb {
     Aabb { min: body.motion.pose.position - extents, max: body.motion.pose.position + extents }
 }
 
+/// Source `Contact::calculateFriction()` from `App/v8world/Contact.cpp`, used
+/// when the legacy physical-properties flag is off (the 2016 default). The
+/// map's authored `Friction` values flow through here unchanged.
+pub(crate) fn source_friction(a: f32, b: f32) -> f32 {
+    let a = a.clamp(0.0, 2.0);
+    let b = b.clamp(0.0, 2.0);
+    if (a <= 1.0 && b <= 1.0) || (a >= 1.0 && b >= 1.0) {
+        a.min(b)
+    } else {
+        a + b - 1.0
+    }
+}
+
 pub(crate) fn solve_contacts(bodies: &mut [Body], contacts: &mut [Contact]) {
     for contact in contacts {
         if bodies[contact.body_a].collision.solve_contacts && bodies[contact.body_b].collision.solve_contacts {
-            let friction = bodies[contact.body_a].collision.friction
-                .min(bodies[contact.body_b].collision.friction)
-                .clamp(0.0, 1.0);
+            let friction = source_friction(
+                bodies[contact.body_a].collision.friction,
+                bodies[contact.body_b].collision.friction,
+            );
             resolve_velocity(bodies, contact, friction);
             crate::clamp_motion(&mut bodies[contact.body_a]);
             crate::clamp_motion(&mut bodies[contact.body_b]);

@@ -1,6 +1,6 @@
 # The Prim Manifesto (draft)
 
-> Companion to [PRIMITIVES.md](PRIMITIVES.md). This is a first pass — argue with it.
+> Companion to [PRIMITIVES.md](PRIMITIVES.md) and [ROADMAP.md](ROADMAP.md). This is a first pass — argue with it.
 
 ## 0. The claim
 
@@ -51,7 +51,8 @@ No `World`. No `System`. No `Schedule`. No `GameObject`. Those are compositions,
 - **Attachment:** `AnchorSet`, `Constraint`, `AxisConstraint`, `AxisDrive`
 - **Query/contact:** `Contact`, `Ray`, `RayHit`
 - **Input:** `InputFrame`, `ActionId`, `InputValue`, `PhysicalKeyId`, `KeyboardBindings`, `InputRouter`
-- **Network/time:** `InputTimeline`, `StateHistory<T>`, `EventTimeline`, `ReplicatedTimer`, `ControlSlots`
+- **Network/time:** `InputTimeline`, `StateHistory<T>`, `EventTimeline`, `ReplicatedTimer`, `ControlSlots`, `HitClaim`, `ClaimReview`, `replay_state`, `CorrectionPolicy`, `CorrectionPlan`, `ShadowPair<T>`, `ShadowDifference`, `ClockSample`, `ClockWindow`, `ClockEstimate`, `ClockWireError`
+- **Network boundary:** `Snapshot`, `DeltaEncoder`, `RelevancyIndex`, `Packet`, `Fragment`, `HandshakeOffer`, `HandshakeReply`, `Assembler`, `AckTracker`, `RetransmitQueue`, `SessionRegistry`; `UdpAdapter`, `WebSocketServer`, `WebSocketClient`, and the deterministic lossy loopback link are adapters, not ontology; the harness's `ClientCorrectionLoop`, `ClientClockController`, and `WorldReplay` are caller policy, not ontology
 - **Animation:** `AnimTime`, `ChannelValue`, `MotionSource`, `Track`, `MotionClip`, `MotionBindings`, `AnimationLayer`, `PropertyBindings`, `PropertySink`, `PropertySources`, `AnimatedValue`, `Playback`, `apply_animation`
 - **Effect:** `EffectDefinition`, `EffectChannel`, `RenderAspect`, `EffectOrigin`, `EffectRuntime`, `EffectPresentation` — a recipe built from the primitives above, not a particle class
 - **Audio:** `AudioClip`, `Voice`, `AudioListener`, `mix_stereo`
@@ -160,7 +161,7 @@ Warning signs that the ontology is closing again:
 - Spatial light lists / soft culling — partition space into cells, record which lights touch each cell, and skip re-lighting geometry a new source does not reach
 - Bake provenance — a mask must retain the light configuration that produced it so it can be invalidated or regenerated; a mask with no source is law-12 cage
 - Streaming XML importer — the current DOM parser uses ~3.8 GB peak RSS on a 306 MB place (12× expansion); it works on this machine but needs a streaming/event-based path for larger places and lower-memory systems
-- Constraint scaling — a loaded place can carry ~15k solver bindings; the current solver iterates all of them every substep with no broadphase or sleep, so real-time play on large places needs constraint partitioning and immovable-immovable pruning
+- Constraint scaling — **partial:** `step_world_scheduled` adds caller-owned sleep, skips immovable-immovable and sleeping bindings, wakes the whole constraint graph when a moving partner can move a sleeping endpoint, and reports skipped work through `StepReport`; `step_world` stays eager. Still owed: profiling on a loaded ~15k-binding place and constraint-region partitioning beyond graph sleep (contact generation already uses sweep-and-prune)
 
 ## 10. Case study: Plaything (Unity, before Prim)
 
@@ -330,6 +331,8 @@ One honest tension: this world has a **thesis**, unlike the retro-realistic worl
 Ragdoll Universe / Mayhem / Combat worked for a reason that is not nostalgic. The characters are independent blocks that are also the physics bodies and also the visible geometry. There is no skin, no bone hierarchy imposing a shape, no rig for physics to fight. A box has no preferred orientation, so every physics rearrangement reads as intentional rather than broken. Convex, uniform parts collide cleanly at any angle. This is "simple surface, deep mechanics" in its purest form: the character is an entity graph, not a skinned mesh. That is why it "couldn't exist anywhere else" — it needs an ontology where parts are independent entities joined by relations.
 
 The user's own diagnosis is exact: **traditional animations are not motors.** A keyframe writes a pose; physics wants a force. Converting one to the other is a category error unless an intermediate primitive exists. That primitive is already in Prim. `MotionDrive` holds a target pose plus linear/angular stiffness, damping, and force/torque caps — a bounded velocity servo that pulls a body toward a target while contacts still act on it. `AxisDrive` on a constrained axis does the same for a joint coordinate. Drives are integrated once per step before the constraint iterations; a solver loop never multiplies their stiffness by its iteration count. `AnimationLayer` already has weight, priority, masks, and override/additive blending. Slice 3 wired the seam: `prim-property` restores each authored drive, then writes the blended sample into `target` alone — physics state and tuning are never overwritten. Bound a chain's joint targets to one track with per-joint stiffness in `PropertySources` and the root follows the curve while the tip swings under momentum. The animation/physics seam was never a missing system; it was one binding, and it is now typed.
+
+That binding also carries a reaction policy. `DriveReaction::Balanced` is for mechanisms whose motor should load its mount. `DriveReaction::SourceKinematic` is for joint animation: the moving limb gets the motor impulse it would have received in a balanced system, but the mount absorbs the counter-impulse. Without that distinction, asymmetric left/right keyframes accumulate a net reaction torque and the whole assembly slowly twists while "only animating." This is a generic constraint datum, not a character class or a renderer special case.
 
 This resolves the tail problem without choosing a side. Do not animate the tail by hand *or* leave it to physics. Bind the chain's joint targets to a track and give the chain a stiffness gradient: stiff at the root, loose at the tip. The root follows the authored curve; the tip swings under momentum and collision; the middle interpolates. Every joint is simultaneously keyframed and simulated — not blended between two representations, but driven toward a setpoint that physics is free to miss. "Physics-based animation" and "animation-driven physics" are the same system seen from opposite ends.
 

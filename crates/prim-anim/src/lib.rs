@@ -11,6 +11,13 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+mod flow;
+
+pub use flow::{
+    pose_state_from_clip, sample_pose_flow, ArcHint, Ease, PoseState, PoseVelocity, TransitionSpec,
+    TwistHint,
+};
+
 pub const ANIMATION_FORMAT_VERSION: u32 = 2;
 
 /// Integer microseconds keep clip times stable in files and across platforms.
@@ -746,6 +753,12 @@ pub enum AnimationError {
     MismatchedValueTypes,
     NonFiniteWeight,
     MissingBaseTarget(TargetPath),
+    InvalidFlowDuration,
+    InvalidFlowWeight,
+    InvalidFlowArc(TargetPath),
+    InvalidFlowTwist(TargetPath),
+    InvalidFlowMomentum(TargetPath),
+    FlowTargetMismatch(TargetPath),
     UnsupportedVersion(u32),
     InvalidDocument(String),
 }
@@ -764,6 +777,12 @@ impl fmt::Display for AnimationError {
             Self::MismatchedValueTypes => write!(f, "motion values have incompatible types"),
             Self::NonFiniteWeight => write!(f, "animation layer weight must be finite"),
             Self::MissingBaseTarget(target) => write!(f, "additive animation target {} has no base value", target.as_str()),
+            Self::InvalidFlowDuration => write!(f, "pose flow duration must be at least one tick"),
+            Self::InvalidFlowWeight => write!(f, "pose flow momentum weight must be finite and between 0 and 1"),
+            Self::InvalidFlowArc(target) => write!(f, "pose flow arc for {} must be finite", target.as_str()),
+            Self::InvalidFlowTwist(target) => write!(f, "pose flow twist for {} needs a finite axis and angle", target.as_str()),
+            Self::InvalidFlowMomentum(target) => write!(f, "pose flow momentum for {} must be finite", target.as_str()),
+            Self::FlowTargetMismatch(target) => write!(f, "pose flow targets do not match at {}", target.as_str()),
             Self::UnsupportedVersion(version) => write!(f, "unsupported animation format version {version}"),
             Self::InvalidDocument(message) => write!(f, "invalid animation document: {message}"),
         }

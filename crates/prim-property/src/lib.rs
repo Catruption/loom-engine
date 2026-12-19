@@ -22,7 +22,7 @@
 use prim_anim::{blend_layers, AnimationError, AnimationLayer, AnimTime, ChannelValue, TargetPath};
 use prim_body::{Body, MotionDrive};
 use prim_core::{ComponentStore, Entity, RelationId, RelationStore, Tick};
-use prim_physics::{AxisDrive, Constraint, ConstraintAxis};
+use prim_physics::{AxisDrive, Constraint, ConstraintAxis, DriveReaction};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
@@ -117,6 +117,8 @@ pub fn default_axis_drive(target: f32) -> AxisDrive {
         stiffness: 200.0,
         damping: 20.0,
         max_force: 1_000.0,
+        max_speed: 20.0,
+        reaction: DriveReaction::default(),
     }
 }
 

@@ -4,60 +4,70 @@
 #![allow(deprecated)]
 
 use macroquad::input::utils::{register_input_subscriber, repeat_all_miniquad_input};
-use macroquad::miniquad::EventHandler;
 use macroquad::prelude::{
-    clear_background, draw_rectangle, draw_text, get_frame_time, is_mouse_button_down, measure_text,
-    mouse_position, next_frame, screen_height, screen_width, set_cursor_grab, show_mouse, Color,
-    Image, MouseButton, Texture2D, WHITE,
+    clear_background, draw_text, get_frame_time, is_mouse_button_down, mouse_position, next_frame,
+    screen_height, screen_width, set_cursor_grab, show_mouse, Color, MouseButton, WHITE,
 };
-use prim_anim::{
-    AnimationClip, AnimationLayer, AnimTime, BlendMode, ChannelValue, Keyframe, TargetPath,
-    Track,
-};
-use prim_chunk::{BoxChunk, Chunk, MeshData};
+use prim_anim::AnimTime;
+use prim_chunk::{BoxChunk, Chunk};
 use prim_body::{Body, CollisionSettings};
 use prim_camera::{
     classic_mouse_behavior, local_subject_transparency, step_local_subject_fade,
     wheel_zoom_notches, CameraInput, MouseBehavior, OcclusionRay, PlayerSlot, ViewTarget,
     ROBLOX_WHEEL_ZOOM_PER_NOTCH,
 };
-use prim_effect::{
-    EffectChannel, EffectDefinition, EffectOrigin, EffectRuntime, RenderAspect,
-};
+use prim_effect::{EffectOrigin, EffectRuntime};
 use prim_core::{ComponentStore, Tick};
-use prim_legacy_humanoid::{
-    file_mesh::{head_face_decal, head_mesh_scale, parse_file_mesh_v2, scale_head_mesh},
-    LegacyHumanoid, LegacyMotionState, LegacyPart, LEGACY_FACE_TEXTURE_ASSET_ID,
-    LEGACY_HEAD_MESH_ASSET_ID,
-};
-use prim_legacy_import::{
-    import_roblox_xml, legacy_asset_cache_root, resolve_legacy_asset_bytes, ImportedPart,
-    ImportedSky,
-};
-use prim_math::{Mat4, Pose, Quat, Vec2, Vec3};
+use prim_legacy_humanoid::LegacyMotionState;
+use prim_legacy_import::import_roblox_xml;
+use prim_math::{Mat4, Pose, Vec2, Vec3};
 use prim_physics::{
-    raycast_bodies_filtered, step_world, AxisConstraint, Constraint, ConstraintAxis,
-    ConstraintBinding, Ray,
+    raycast_bodies_filtered, step_world, AxisConstraint, Constraint, ConstraintAxis, ConstraintBinding, Ray,
 };
 use prim_render::{
     bake_static_batches, draw_frame_batched, mesh_from_chunk_lit, mesh_from_chunk_tinted,
-    mesh_from_textured_surface, RenderObject, RenderView, SkyDetails, SkyEnvironment, WorldLighting,
+    NpotMipmapSupport, RenderObject, RenderView, SkyEnvironment, WorldLighting,
 };
 use prim_property::{
-    apply_animation_at_tick, Playback, PropertyBindings, PropertySink, PropertySources,
-    PropertyWorld,
+    apply_animation_at_tick, Playback, PropertyWorld,
 };
-use prim_scene::{constraint_bindings_from, load_scene_json, AnimatedRelations, JointKind};
-use std::cell::RefCell;
+use prim_scene::{constraint_bindings_from, load_scene_json, AnimatedRelations};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::time::Instant;
 
+mod args;
 mod layout_input;
+mod legacy_rig_view;
+mod scene_view;
+mod surface_overlays;
+mod textures;
+mod wheel;
+
+mod hud;
+
+#[cfg(feature = "library-runtime")]
+mod held_model;
+#[cfg(feature = "library-runtime")]
+mod library_harness;
+#[cfg(feature = "library-runtime")]
+mod library_runtime;
+#[cfg(feature = "library-runtime")]
+mod text_console;
 
 use layout_input::{Action, LayoutInput};
+use legacy_rig_view::spawn_legacy_rig_view;
+use scene_view::{
+    build_joint_demo, legacy_ground_diagnostics, legacy_seam_diagnostics, seam_mark_definition,
+    spawn_position, split_render_parts,
+};
+use surface_overlays::build_surface_overlays;
+use textures::{discover_asset_roots, load_sky_details, load_sky_textures, TextureVault};
+use wheel::{window_conf, WheelSink};
 
-const PLAYER_SIZE: Vec3 = Vec3::new(2.0, 3.0, 1.0);
+#[cfg(feature = "library-runtime")]
+use library_harness::LibraryHarness;
+
+pub(crate) const PLAYER_SIZE: Vec3 = Vec3::new(2.0, 3.0, 1.0);
 // Classic R6/Humanoid defaults. The legacy fixture is meant to reproduce the
 // reference feel first, so these are Roblox's numbers rather than tuned Prim
 // movement values.
@@ -73,75 +83,12 @@ const DEFAULT_CAMERA_MOUSE_SCALE: f32 = 1.0;
 // events zoom immediately; they are not held until a threshold is reached.
 const DEFAULT_WHEEL_STEP: f32 = 0.25;
 
-/// macroquad's `mouse_wheel()` overwrites its value for every queued wheel
-/// event, so two events in one frame become one zoom step. This subscriber
-/// keeps the individual events, which source `OnMouseWheel` handles separately.
-#[derive(Default)]
-struct WheelSink {
-    events: Vec<(f32, f32)>,
-}
-
-impl EventHandler for WheelSink {
-    fn update(&mut self) {}
-
-    fn draw(&mut self) {}
-
-    fn mouse_wheel_event(&mut self, x: f32, y: f32) {
-        self.events.push((x, y));
-    }
-}
-
-thread_local! {
-    static TEXTURE_DEBUG_SEEN: RefCell<Option<HashSet<String>>> = const { RefCell::new(None) };
-}
-
-/// Prefer the compositor's native pointer path on Wayland sessions. X11 clients
-/// only receive synthesized button 4/5 events from XWayland; the Wayland backend
-/// receives `wl_pointer.axis` and preserves the compositor's scroll deltas.
-fn window_conf() -> macroquad::window::Conf {
-    use macroquad::miniquad::conf::{LinuxBackend, Platform};
-
-    let sample_count = std::env::var("PRIM_MSAA")
-        .ok()
-        .and_then(|value| value.parse::<i32>().ok())
-        .unwrap_or(4);
-    let backend = match std::env::var("PRIM_LINUX_BACKEND").as_deref() {
-        Ok("x11") | Ok("x11-only") => LinuxBackend::X11Only,
-        Ok("wayland") | Ok("wayland-only") => LinuxBackend::WaylandOnly,
-        Ok("x11-fallback") => LinuxBackend::X11WithWaylandFallback,
-        Ok("wayland-fallback") | Err(_)
-            if std::env::var_os("WAYLAND_DISPLAY").is_some() =>
-        {
-            LinuxBackend::WaylandWithX11Fallback
-        }
-        _ => LinuxBackend::X11Only,
-    };
-
-    macroquad::window::Conf {
-        window_title: "Classic Map".to_owned(),
-        // Wayland scales the surface by the compositor's output factor. Without
-        // this, the framebuffer stays at logical resolution and is upscaled,
-        // which is the jagged rendering seen on HiDPI KDE sessions.
-        high_dpi: true,
-        // X11's default GLX context and the Wayland EGL context do not always
-        // resolve edges identically. Request explicit multisampling so the
-        // native Wayland path does not fall back to raw 1x edge aliases.
-        sample_count,
-        platform: Platform {
-            linux_backend: backend,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
 #[macroquad::main(window_conf)]
 async fn main() {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let path = match args.first().filter(|arg| !arg.to_string_lossy().starts_with("--")).map(PathBuf::from) {
-        Some(path) => path,
-        None => {
-            eprintln!("Usage: play-classic <map.rbxl-or-rbxlx> [--asset-root directory ...] [--animate-joints N] [--effects] [--no-legacy-rig]");
+    let (raw_args, path) = match args::parse_path() {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("{error}");
             return;
         }
     };
@@ -172,45 +119,22 @@ async fn main() {
             samples, sample_buffers, renderer
         );
     }
+    let cli = match args::parse_flags(&raw_args) {
+        Ok(cli) => cli,
+        Err(error) => {
+            eprintln!("{error}");
+            return;
+        }
+    };
     let mut roots = discover_asset_roots(&path);
-    let mut animate_joints = 0usize;
-    let mut show_effects = false;
-    let mut legacy_rig = true;
-    let mut arg_index = 1;
-    while arg_index < args.len() {
-        if args[arg_index] == "--asset-root" {
-            if let Some(root) = args.get(arg_index + 1) {
-                roots.push(PathBuf::from(root));
-                arg_index += 2;
-                continue;
-            }
-            eprintln!("--asset-root requires a directory");
-            return;
-        }
-        if args[arg_index] == "--animate-joints" {
-            if let Some(value) = args.get(arg_index + 1).and_then(|value| value.to_str()) {
-                if let Ok(count) = value.parse::<usize>() {
-                    animate_joints = count;
-                    arg_index += 2;
-                    continue;
-                }
-            }
-            eprintln!("--animate-joints requires a non-negative integer");
-            return;
-        }
-        if args[arg_index] == "--effects" {
-            show_effects = true;
-            arg_index += 1;
-            continue;
-        }
-        if args[arg_index] == "--no-legacy-rig" {
-            legacy_rig = false;
-            arg_index += 1;
-            continue;
-        }
-        eprintln!("Unknown argument: {}", args[arg_index].to_string_lossy());
-        return;
-    }
+    roots.extend(cli.asset_roots);
+    let animate_joints = cli.animate_joints;
+    let show_effects = cli.show_effects;
+    let legacy_rig = cli.legacy_rig;
+    let shadow_override = cli.shadow_override;
+    let texture_sampling = cli.texture_sampling;
+    #[cfg(feature = "library-runtime")]
+    let library_options = cli.library;
 
     let xml = match std::fs::read_to_string(&path) {
         Ok(xml) => xml,
@@ -231,7 +155,7 @@ async fn main() {
         return;
     }
 
-    let lighting = WorldLighting {
+    let mut lighting = WorldLighting {
         ambient: map.lighting.ambient,
         outdoor_ambient: map.lighting.outdoor_ambient,
         spot_light_color: map.lighting.spot_light_color,
@@ -245,10 +169,33 @@ async fn main() {
         fog_start: map.lighting.fog_start,
         fog_end: map.lighting.fog_end,
     };
-    let sky_textures = load_sky_textures(map.sky.as_ref(), &roots);
+    // The source place has no GlobalShadows node, so authored data alone leaves
+    // the generic engine pass off. This explicit harness override lets the
+    // shadow map be exercised without pretending the place authored it.
+    if let Some(enabled) = shadow_override {
+        lighting.global_shadows = enabled;
+        eprintln!(
+            "shadow override: {} (source GlobalShadows was {})",
+            if enabled { "enabled" } else { "disabled" },
+            map.lighting.global_shadows
+        );
+    }
+    if let Some(sampling) = texture_sampling {
+        eprintln!(
+            "texture sampling override: mipmap on all compatible scene textures (capabilities {:?}, npot support {:?})",
+            sampling.required_capabilities(),
+            NpotMipmapSupport::detect()
+        );
+    }
+    let mut textures = TextureVault::new(roots.clone(), texture_sampling);
+    let sky_textures = load_sky_textures(map.sky.as_ref(), &mut textures);
     let sky_textures_loaded = sky_textures.iter().filter(|texture| texture.is_some()).count();
-    let sky_details = load_sky_details(map.sky.as_ref(), &roots);
-    let sky = SkyEnvironment::from_lighting_with_assets(lighting, sky_textures, sky_details);
+    let sky_details = load_sky_details(map.sky.as_ref(), &mut textures);
+    let sky = SkyEnvironment::from_lighting_with_assets(
+        lighting,
+        sky_textures.map(|texture| texture.map(|loaded| loaded.texture())),
+        sky_details,
+    );
 
     let start = spawn_position(&map.parts);
 
@@ -273,100 +220,22 @@ async fn main() {
     // Split authored map geometry after anchoring propagation. A baseplate
     // brick welded into an anchored assembly is static geometry even when its
     // own source flag is false; baking it once matches the physics state.
-    let mut static_objects = Vec::new();
-    let mut dynamic_objects = Vec::new();
-    let mut part_render_indices = vec![None; map.parts.len()];
-    for (part_index, part) in map.parts.iter().enumerate() {
-        let Some(loaded) = scene.parts.get(part_index) else { continue };
-        // StarterPack handles and other non-world assets are authored data, not
-        // visible map geometry. They keep their anchors but never enter the
-        // rendered or simulated world until something explicitly equips them.
-        if !loaded.simulated {
-            continue;
-        }
-        let anchored = loaded.anchored;
-        let render_object = render_part(part, lighting);
-        if anchored {
-            static_objects.push(render_object);
-        } else {
-            part_render_indices[part_index] = Some(dynamic_objects.len());
-            dynamic_objects.push(render_object);
-        }
-    }
+    let split = split_render_parts(&map, &scene, lighting);
+    let mut static_objects = split.static_objects;
+    let mut dynamic_objects = split.dynamic_objects;
+    let mut part_render_indices = split.part_render_indices;
     let anchored_part_count = static_objects.len();
     let loose_part_count = dynamic_objects.len();
 
-    // Legacy face decals become ordinary textured surface quads. The source
-    // class is only provenance; runtime sees a parent part, a face, an opacity,
-    // and a texture URI. Missing content is skipped, not faked.
-    let surface_layer_total = scene.surface_layers.len();
-    let skipped_surface_layers = scene.skipped_surface_layers;
-    let mut texture_cache: HashMap<String, Option<Texture2D>> = HashMap::new();
-    let mut surface_layer_dynamic: Vec<(usize, usize)> = Vec::new();
-    let mut rendered_surface_layers = 0usize;
-    let mut surface_missing_texture = 0usize;
-    let mut surface_missing_geometry = 0usize;
-    let mut surface_zero_alpha = 0usize;
-    for layer in &scene.surface_layers {
-        let Some(texture) = texture_cache
-            .entry(layer.texture_uri.clone())
-            .or_insert_with(|| load_texture_uri(&layer.texture_uri, &roots))
-            .clone()
-        else {
-            surface_missing_texture += 1;
-            continue;
-        };
-        let Some(parent_part) = map.parts.get(layer.parent_index) else {
-            surface_missing_geometry += 1;
-            continue;
-        };
-        let Some(chunk_face) = roblox_face_to_chunk_face(layer.face) else {
-            surface_missing_geometry += 1;
-            continue;
-        };
-        let Some(quad) = surface_face_quad(
-            parent_part,
-            chunk_face,
-            layer.tiled,
-            layer.studs_per_tile_u,
-            layer.studs_per_tile_v,
-            layer.offset_studs_u,
-            layer.offset_studs_v,
-            layer.z_index,
-        ) else {
-            surface_missing_geometry += 1;
-            continue;
-        };
-        let parent_loaded = &scene.parts[layer.parent_index];
-        let parent_body = &scene.bodies[parent_loaded.body_index];
-        let pose = parent_body.motion.pose;
-        let alpha = (layer.opacity.clamp(0.0, 1.0) * 255.0).round().clamp(0.0, 255.0) as u8;
-        if alpha == 0 {
-            surface_zero_alpha += 1;
-            continue;
-        }
-        let mesh = mesh_from_textured_surface(
-            &quad,
-            texture,
-            [255, 255, 255],
-            alpha,
-            pose.frame.to_quat(),
-            lighting,
-        );
-        let object = RenderObject {
-            mesh,
-            position: pose.position,
-            rotation: Mat4::from_quat(pose.frame.to_quat()),
-            scale: Vec3::ONE,
-        };
-        if parent_loaded.anchored {
-            static_objects.push(object);
-        } else {
-            surface_layer_dynamic.push((layer.parent_index, dynamic_objects.len()));
-            dynamic_objects.push(object);
-        }
-        rendered_surface_layers += 1;
-    }
+    let surface = build_surface_overlays(
+        &map,
+        &scene,
+        &mut textures,
+        lighting,
+        &mut static_objects,
+        &mut dynamic_objects,
+    );
+
     let static_batches = bake_static_batches(&static_objects);
 
     // Opt-in demo: sweep the first N imported motor joints. Animation only
@@ -387,81 +256,19 @@ async fn main() {
     // six-block rig hangs three studs below its torso, so lift the torso by the
     // difference to keep the feet at the same contact height.
     let rig_start = start + Vec3::Y * 1.5;
-    let (mut rig, rig_render_indices, head_decal_render_index) = if legacy_rig {
-        let rig = LegacyHumanoid::spawn(
-            &mut scene,
-            Pose { position: rig_start, frame: prim_math::Frame::IDENTITY },
-        );
-        let head_mesh = load_legacy_source_mesh(LEGACY_HEAD_MESH_ASSET_ID, &roots).map(|mut mesh| {
-            // Source part size 2x1x1 with SpecialMesh scale 1.25 resolves to
-            // identity here. Keeping the derivation explicit means a future
-            // scale change follows GeometryGenerator.cpp rather than a guess.
-            scale_head_mesh(
-                &mut mesh,
-                head_mesh_scale(Vec3::new(2.0, 1.0, 1.0), Vec3::splat(1.25)),
-            );
-            mesh
-        });
-        let face_texture = load_texture_uri(
-            &format!("http://www.roblox.com/asset/?id={LEGACY_FACE_TEXTURE_ASSET_ID}"),
-            &roots,
-        );
-        let head_decal_mesh = head_mesh.as_ref().map(|mesh| head_face_decal(mesh, 0.01));
-        eprintln!(
-            "legacy head assets: mesh {} (exact asset {LEGACY_HEAD_MESH_ASSET_ID}), face {} (exact asset {LEGACY_FACE_TEXTURE_ASSET_ID}), decal {}",
-            if head_mesh.is_some() { "loaded" } else { "missing; using box fallback" },
-            if face_texture.is_some() { "loaded" } else { "missing; using flat color" },
-            if head_decal_mesh.as_ref().is_some_and(|mesh| !mesh.vertices.is_empty()) { "extracted" } else { "missing" },
-        );
-        let mut indices = Vec::with_capacity(rig.parts.len());
-        for part in &rig.parts {
-            let source_mesh = part
-                .source_mesh_asset
-                .filter(|id| *id == LEGACY_HEAD_MESH_ASSET_ID)
-                .and_then(|_| head_mesh.as_ref());
-            let derived_mesh = source_mesh.map_or_else(|| part.shape.to_mesh(), Clone::clone);
-            let mesh = mesh_from_chunk_lit(
-                &derived_mesh,
-                part.color,
-                prim_math::Quat::IDENTITY,
-                lighting,
-            );
-            indices.push(dynamic_objects.len());
-            dynamic_objects.push(RenderObject {
-                mesh,
-                position: start,
-                rotation: Mat4::IDENTITY,
-                scale: Vec3::ONE,
-            });
-        }
-        // The face is a separate Front-face Decal in character3.rbxm. Bind it
-        // only to the UV-mapped cap triangles; binding it to the whole head
-        // would sample the texture's transparent corner on every other face
-        // and show the face through the back of the head.
-        let decal_index = match (head_decal_mesh, face_texture) {
-            (Some(decal), Some(texture)) if !decal.vertices.is_empty() => {
-                let index = dynamic_objects.len();
-                dynamic_objects.push(RenderObject {
-                    mesh: mesh_from_textured_surface(
-                        &decal,
-                        texture,
-                        [255, 255, 255],
-                        255,
-                        prim_math::Quat::IDENTITY,
-                        lighting,
-                    ),
-                    position: start,
-                    rotation: Mat4::IDENTITY,
-                    scale: Vec3::ONE,
-                });
-                Some(index)
-            }
-            _ => None,
-        };
-        (Some(rig), indices, decal_index)
-    } else {
-        (None, Vec::new(), None)
-    };
+    let rig_view = spawn_legacy_rig_view(
+        &mut scene,
+        &mut textures,
+        &roots,
+        lighting,
+        start,
+        rig_start,
+        legacy_rig,
+        &mut dynamic_objects,
+    );
+    let mut rig = rig_view.rig;
+    let rig_render_indices = rig_view.render_indices;
+    let head_decal_render_index = rig_view.head_decal_render_index;
     // Keep the authored rig alpha before any local fade modifies it. Source
     // LocalTransparencyModifier stacks on top of the original part alpha.
     let rig_fade_indices: Vec<usize> = rig_render_indices
@@ -496,6 +303,8 @@ async fn main() {
             position: start,
             rotation: Mat4::IDENTITY,
             scale: Vec3::ONE,
+            surface_overlay: false,
+            hardware_repeat: false,
         });
         let index = bodies.len();
         let mut body = Body::with_mass(shape, 1.0).unwrap();
@@ -551,6 +360,14 @@ async fn main() {
         player_slot_entity,
         ViewTarget::Body(player_body_index),
     );
+    #[cfg(feature = "library-runtime")]
+    let mut library = match LibraryHarness::load(library_options.as_ref(), player_slot_entity) {
+        Ok(library) => library,
+        Err(error) => {
+            eprintln!("{error}");
+            return;
+        }
+    };
     let mut freecam_pose = None;
     let mut shift_locked = false;
     let mut mouse_behavior: MouseBehavior;
@@ -610,6 +427,8 @@ async fn main() {
         frame_index += 1;
         repeat_all_miniquad_input(&mut wheel_sink, wheel_subscriber);
         input.update();
+        #[cfg(feature = "library-runtime")]
+        library.update_input(player_slot_entity, &mut input, Tick(sim_tick));
         let wheel_events = std::mem::take(&mut wheel_sink.events);
         wheel_raw = 0.0;
         wheel_notches = 0.0;
@@ -784,12 +603,16 @@ async fn main() {
             freecam_pose = None;
             player_slot.view_mut().retarget(ViewTarget::Body(player_body_index));
             player_slot.view_mut().set_occlusion_enabled(true);
+            #[cfg(feature = "library-runtime")]
+            library.respawn(player_slot_entity);
         }
 
         let physics_start = Instant::now();
         let mut physics_steps_this_frame = 0usize;
         while physics_accumulator >= PHYSICS_STEP {
             physics_steps_this_frame += 1;
+            #[cfg(feature = "library-runtime")]
+            library.step_owner(player_slot_entity, Tick(sim_tick));
             if demo_active {
                 apply_animation_at_tick(
                     &demo_base,
@@ -840,6 +663,8 @@ async fn main() {
                 // same value pipeline: a clip writes axis-drive targets, never
                 // physics state.
                 let speed = wish.length() / WALK_SPEED;
+                #[cfg(feature = "library-runtime")]
+                library.preview_action(rig, sim_tick);
                 rig.apply_motion(
                     Tick(sim_tick),
                     60,
@@ -898,7 +723,23 @@ async fn main() {
         let physics_sample = physics_start.elapsed().as_secs_f32() * 1_000.0;
         physics_ms = physics_ms * 0.9 + physics_sample * 0.1;
         last_physics_steps = physics_steps_this_frame;
+
         let player_position = bodies[player_body_index].motion.pose.position;
+        #[cfg(feature = "library-runtime")]
+        {
+            // Equipped authored models are a frame-scoped render append, not
+            // persistent body/bookkeeping state.
+            let arm_pose = rig.as_ref().and_then(|rig| {
+                let arm = rig.parts.iter().find(|part| part.name == "RightArm")?;
+                bodies.get(arm.body_index).map(|body| body.motion.pose)
+            });
+            library.append_equipped_models(
+                player_slot_entity,
+                arm_pose,
+                &mut dynamic_objects,
+                lighting,
+            );
+        }
         for (part_index, part) in loaded_parts.iter().enumerate() {
             let body = &bodies[part.body_index];
             if let Some(render_index) = part_render_indices[part_index] {
@@ -906,9 +747,15 @@ async fn main() {
                 dynamic_objects[render_index].rotation = Mat4::from_quat(body.motion.pose.frame.to_quat());
             }
         }
-        for (parent_part_index, render_index) in &surface_layer_dynamic {
+        for (parent_part_index, render_index) in &surface.layer_dynamic {
             let parent = &loaded_parts[*parent_part_index];
             let body = &bodies[parent.body_index];
+            dynamic_objects[*render_index].position = body.motion.pose.position;
+            dynamic_objects[*render_index].rotation = Mat4::from_quat(body.motion.pose.frame.to_quat());
+        }
+        for (part_index, render_index) in &surface.pattern_dynamic {
+            let part = &loaded_parts[*part_index];
+            let body = &bodies[part.body_index];
             dynamic_objects[*render_index].position = body.motion.pose.position;
             dynamic_objects[*render_index].rotation = Mat4::from_quat(body.motion.pose.frame.to_quat());
         }
@@ -1010,6 +857,8 @@ async fn main() {
                     position: presentation.pose.position,
                     rotation: Mat4::from_quat(presentation.pose.frame.to_quat()),
                     scale: presentation.scale,
+                    surface_overlay: false,
+                    hardware_repeat: false,
                 });
             }
         }
@@ -1030,63 +879,65 @@ async fn main() {
                 .as_ref()
                 .map(|rig| legacy_seam_diagnostics(rig, &bodies))
                 .unwrap_or_default();
+            #[cfg(feature = "library-runtime")]
+            let library_line = library.debug_summary();
+            #[cfg(not(feature = "library-runtime"))]
+            let library_line = String::new();
             let (key_color, fill_color) = lighting.key_fill_colors();
             let light_direction = lighting.light_direction();
-            format!(
-                "perf: {:.1} ms physics ({} steps, {} contacts), {:.1} ms render, {:.1} fps\nscene: {} bodies, {} constraints, {} static batches, {} dynamic objects\n{}\n{}\ninput: wish ({:+.2},{:+.2},{:+.2}) W{} A{} S{} D{} arrows{}{} freecam {} grounded {}\nsurfaces: sky faces {}/6, face layers {} rendered / {} total (importer {}, texture {}, geometry {}, alpha {})\nlighting: ambient {:?} key {:?} fill {:?} dir ({:+.2},{:+.2},{:+.2}) brightness {:.2} clock {:.2} lat {:.1} shadows {} fog {:.0}-{:.0}\ncamera: {} pop {:.2} fade {:.2}  V freecam  R reset  shift {} mouse {:?}  wheel {:.2}/{:.2} step {:.2}  zoom {:.2} dist {:.2} wevts {}",
+            let mouse_behavior = format!("{:?}", mouse_behavior);
+            hud::debug_hud_text(&hud::DebugHudArgs {
                 physics_ms,
-                last_physics_steps,
+                last_physics_steps: last_physics_steps as u32,
                 last_contact_count,
                 render_ms,
-                1.0 / frame_dt.max(1.0e-4),
-                bodies.len(),
-                constraints.len(),
-                static_batches.len(),
-                dynamic_objects.len(),
-                ground,
-                seam,
-                wish.x,
-                wish.y,
-                wish.z,
-                input.down(Action::Forward),
-                input.down(Action::Left),
-                input.down(Action::Back),
-                input.down(Action::Right),
-                input.down(Action::CameraLeft),
-                input.down(Action::CameraRight),
-                freecam_pose.is_some(),
+                frame_dt,
+                body_count: bodies.len(),
+                constraint_count: constraints.len(),
+                static_batch_count: static_batches.len(),
+                dynamic_object_count: dynamic_objects.len(),
+                ground: &ground,
+                seam: &seam,
+                library_line: &library_line,
+                wish_x: wish.x,
+                wish_y: wish.y,
+                wish_z: wish.z,
+                forward: input.down(Action::Forward),
+                left: input.down(Action::Left),
+                back: input.down(Action::Back),
+                right: input.down(Action::Right),
+                camera_left: input.down(Action::CameraLeft),
+                camera_right: input.down(Action::CameraRight),
+                freecam: freecam_pose.is_some(),
                 grounded,
                 sky_textures_loaded,
-                rendered_surface_layers,
-                surface_layer_total,
-                skipped_surface_layers,
-                surface_missing_texture,
-                surface_missing_geometry,
-                surface_zero_alpha,
-                lighting.ambient,
+                surface: &surface,
+                textures_mipmapped: textures.stats().mipmapped,
+                textures_npot_mipmapped: textures.stats().npot_mipmapped,
+                textures_source_default: textures.stats().source_default,
+                textures_rejected: textures.stats().rejected,
+                textures_cached: textures.owned_count(),
+                ambient: lighting.ambient,
                 key_color,
                 fill_color,
-                light_direction.x,
-                light_direction.y,
-                light_direction.z,
-                lighting.brightness,
-                lighting.clock_time,
-                lighting.geographic_latitude,
-                lighting.global_shadows,
-                lighting.fog_start,
-                lighting.fog_end,
-                if freecam_pose.is_some() { "freecam" } else { "follow" },
-                player_slot.view().occlusion.last_pop,
+                light_direction: [light_direction.x, light_direction.y, light_direction.z],
+                brightness: lighting.brightness,
+                clock_time: lighting.clock_time,
+                geographic_latitude: lighting.geographic_latitude,
+                global_shadows: lighting.global_shadows,
+                fog_start: lighting.fog_start,
+                fog_end: lighting.fog_end,
+                occlusion_pop: player_slot.view().occlusion.last_pop,
                 local_fade,
                 shift_locked,
-                mouse_behavior,
+                mouse_behavior: &mouse_behavior,
                 wheel_raw,
                 wheel_notches,
                 wheel_step,
-                player_slot.view().behavior.zoom,
-                last_rendered_camera_distance,
+                zoom: player_slot.view().behavior.zoom,
+                rendered_camera_distance: last_rendered_camera_distance,
                 wheel_event_count,
-            )
+            })
         } else {
             String::new()
         };
@@ -1095,423 +946,54 @@ async fn main() {
             last_debug_log = Instant::now();
         }
         draw_text(
-            &format!(
-                "{} | parts: {} (static {}, loose {}) | joints: {} ({} skipped) | surfaces: {} rendered / {} total (importer {} unresolved, texture {}, geometry {}, alpha {}) | animated: {} | effects: {} | skipped classes: {}\n{}WASD move  Space jump  arrows turn  PageUp/PageDown pitch  I/O or wheel zoom  right-drag look  Shift shoulder  V freecam  R respawn",
-                path.file_name().and_then(|name| name.to_str()).unwrap_or("classic map"),
-                map.parts.len(),
+            &hud::status_line(&hud::StatusLineArgs {
+                map_name: path.file_name().and_then(|name| name.to_str()).unwrap_or("classic map"),
+                part_count: map.parts.len(),
                 anchored_part_count,
                 loose_part_count,
                 joint_count,
                 skipped_joint_count,
-                rendered_surface_layers,
-                surface_layer_total,
-                skipped_surface_layers,
-                surface_missing_texture,
-                surface_missing_geometry,
-                surface_zero_alpha,
-                demo_bindings.len(),
-                effects.live_count(),
-                map.skipped_classes.values().sum::<usize>(),
-                if legacy_rig { "[DEPRECATED legacy humanoid] " } else { "[plain body] " }
-            ),
+                surface: &surface,
+                animated_bindings: demo_bindings.len(),
+                effect_count: effects.live_count(),
+                skipped_classes: map.skipped_classes.values().sum::<usize>(),
+                legacy_rig,
+            }),
             12.0,
             screen_height() - 18.0,
             18.0,
             WHITE,
         );
+        #[cfg(feature = "library-runtime")]
+        if let Some(trace) = library.trace() {
+            hud::draw_trace_bar(trace);
+        }
         if debug_hud {
             let current_zoom = player_slot.view().behavior.zoom;
             if (current_zoom - last_hud_zoom).abs() > 0.01 {
                 zoom_change_count += 1;
                 last_hud_zoom = current_zoom;
             }
-            let wheel_hud = format!(
-                "ZOOM {:.2} ZCHG {} | dist {:.2} | yaw {:.2} pitch {:.2} | raw {:.2} evt {}",
-                current_zoom,
+            #[cfg(feature = "library-runtime")]
+            let library_hud = library.hud_suffix();
+            #[cfg(not(feature = "library-runtime"))]
+            let library_hud = String::new();
+            let wheel_hud = hud::wheel_hud_text(&hud::WheelHudArgs {
+                player_slot: &player_slot,
                 zoom_change_count,
                 last_rendered_camera_distance,
-                player_slot.view().behavior.yaw,
-                player_slot.view().behavior.pitch,
                 wheel_raw,
                 wheel_event_count,
-            );
-            let font_size = 22.0;
-            let wheel_width = measure_text(&wheel_hud, None, font_size as u16, 1.0).width;
-            let wheel_x = (screen_width() - wheel_width - 12.0).max(8.0);
-            draw_rectangle(wheel_x - 6.0, 4.0, wheel_width + 12.0, 30.0, Color::new(0.0, 0.0, 0.0, 0.72));
-            draw_text(&wheel_hud, wheel_x, 26.0, font_size, WHITE);
+                library_hud: &library_hud,
+            });
+            hud::draw_wheel_hud(&wheel_hud);
             if debug_wheel {
                 eprintln!("hud: {}", wheel_hud);
             }
-            draw_text(&debug_text, 10.0, 64.0, 16.0, WHITE);
+            hud::draw_debug_text(&debug_text);
         }
+        #[cfg(feature = "library-runtime")]
+        library.draw_console();
         next_frame().await;
     }
-}
-
-/// A retained trace source: a thin sliver in the world's own seam vocabulary.
-/// Fading opacity and growing scale are generic channels, so this one definition
-/// could mark any contact, not just a landing. No fire, no magic referent.
-fn seam_mark_definition() -> EffectDefinition {
-    let fade = TargetPath::new("fade").unwrap();
-    let grow = TargetPath::new("grow").unwrap();
-    let clip = AnimationClip::new(vec![
-        Track::new(
-            fade.clone(),
-            vec![
-                Keyframe::new(AnimTime(0), ChannelValue::Scalar(0.9)),
-                Keyframe::new(AnimTime(400_000), ChannelValue::Scalar(0.0)),
-            ],
-        )
-        .unwrap(),
-        Track::new(
-            grow.clone(),
-            vec![
-                Keyframe::new(AnimTime(0), ChannelValue::Scalar(0.35)),
-                Keyframe::new(AnimTime(400_000), ChannelValue::Scalar(1.6)),
-            ],
-        )
-        .unwrap(),
-    ])
-    .unwrap();
-    EffectDefinition {
-        id: 1,
-        name: "seam-mark".into(),
-        shape: Chunk::Box(BoxChunk::new(Vec3::new(0.12, 0.6, 0.12))),
-        base_color: [235, 190, 110],
-        lifetime: AnimTime(400_000),
-        channels: vec![
-            EffectChannel {
-                semantic: fade,
-                property: TargetPath::new("opacity").unwrap(),
-                fallback: ChannelValue::Scalar(0.9),
-                aspect: RenderAspect::Opacity,
-            },
-            EffectChannel {
-                semantic: grow,
-                property: TargetPath::new("scale").unwrap(),
-                fallback: ChannelValue::Scalar(1.0),
-                aspect: RenderAspect::Scale,
-            },
-        ],
-        clip,
-    }
-}
-
-/// Build a procedural sweep over the first `limit` imported motor joints.
-/// It uses the same semantic-channel path an authored clip would use; the
-/// only difference is where the keyframes come from.
-fn build_joint_demo(
-    scene: &prim_scene::LoadedScene,
-    limit: usize,
-) -> (
-    PropertySources,
-    PropertyBindings,
-    std::collections::BTreeMap<TargetPath, ChannelValue>,
-    Vec<AnimationLayer>,
-) {
-    let mut sources = PropertySources::new();
-    let mut bindings = PropertyBindings::new();
-    let mut base = std::collections::BTreeMap::new();
-    let mut tracks = Vec::new();
-
-    for relation in scene.relations.iter() {
-        if relation.data.kind != JointKind::Motor || tracks.len() >= limit {
-            continue;
-        }
-        let axis = ConstraintAxis::AngularZ;
-        let Some(drive) = relation.data.constraint.drives[axis as usize] else {
-            continue;
-        };
-        sources.set_axis(relation.id, axis, drive);
-        let semantic = TargetPath::new(format!("joint:{}", relation.id.value())).unwrap();
-        base.insert(semantic.clone(), ChannelValue::Scalar(drive.target));
-        bindings.bind(
-            semantic.clone(),
-            relation.source,
-            PropertySink::axis_drive(relation.id, axis),
-        );
-        tracks.push(
-            Track::new(
-                semantic,
-                vec![
-                    Keyframe::new(AnimTime(0), ChannelValue::Scalar(drive.target)),
-                    Keyframe::new(AnimTime(1_000_000), ChannelValue::Scalar(drive.target + 0.8)),
-                    Keyframe::new(AnimTime(2_000_000), ChannelValue::Scalar(drive.target - 0.8)),
-                    Keyframe::new(AnimTime(3_000_000), ChannelValue::Scalar(drive.target)),
-                ],
-            )
-            .unwrap(),
-        );
-    }
-
-    let layers = if tracks.is_empty() {
-        Vec::new()
-    } else {
-        vec![AnimationLayer::new(AnimationClip::new(tracks).unwrap(), BlendMode::Override)]
-    };
-    (sources, bindings, base, layers)
-}
-
-/// Roblox `NormalId` values (Right, Top, Back, Left, Bottom, Front) mapped to
-/// the chunk face order (+Z, -Z, +X, -X, +Y, -Y).
-fn roblox_face_to_chunk_face(face: u8) -> Option<usize> {
-    match face {
-        0 => Some(2), // Right -> +X
-        1 => Some(4), // Top -> +Y
-        2 => Some(0), // Back -> +Z
-        3 => Some(3), // Left -> -X
-        4 => Some(5), // Bottom -> -Y
-        5 => Some(1), // Front -> -Z
-        _ => None,
-    }
-}
-
-/// Build a full-face decal quad from the parent's bounding-box face. Non-box
-/// parents use the same proxy the collision solver already uses, which keeps
-/// the translation conservative instead of inventing a curved decal system.
-fn surface_face_quad(
-    part: &ImportedPart,
-    face: usize,
-    tiled: bool,
-    studs_per_tile_u: f32,
-    studs_per_tile_v: f32,
-    offset_studs_u: f32,
-    offset_studs_v: f32,
-    z_index: i32,
-) -> Option<MeshData> {
-    if face >= 6 {
-        return None;
-    }
-    let size = bounds_for(part) * 2.0;
-    let proxy = BoxChunk::new(size).to_mesh();
-    let start = face * 4;
-    let mut vertices = proxy.vertices.get(start..start + 4)?.to_vec();
-    let depth = 0.01 + (z_index.max(0) as f32) * 0.001;
-    for vertex in &mut vertices {
-        vertex.position += vertex.normal * depth;
-    }
-    if tiled {
-        let (span_u, span_v) = match face {
-            0 | 1 => (size.x, size.y),
-            2 | 3 => (size.z, size.y),
-            4 | 5 => (size.x, size.z),
-            _ => return None,
-        };
-        let tile_u = studs_per_tile_u.abs().max(0.01);
-        let tile_v = studs_per_tile_v.abs().max(0.01);
-        let repeat_u = span_u / tile_u;
-        let repeat_v = span_v / tile_v;
-        let offset_u = offset_studs_u / tile_u;
-        let offset_v = offset_studs_v / tile_v;
-        for vertex in &mut vertices {
-            vertex.uv.x = vertex.uv.x * repeat_u + offset_u;
-            vertex.uv.y = vertex.uv.y * repeat_v + offset_v;
-        }
-    }
-    Some(MeshData {
-        vertices,
-        indices: vec![0, 1, 2, 0, 2, 3],
-    })
-}
-
-fn chunk_half_y(shape: &Chunk) -> f32 {
-    match shape {
-        Chunk::Box(shape) => shape.size.y * 0.5,
-        Chunk::Sphere(shape) => shape.radius,
-        Chunk::Wedge(shape) => shape.size.y * 0.5,
-        Chunk::Cylinder(shape) => shape.height * 0.5,
-    }
-}
-
-fn part_extreme_y(part: &LegacyPart, bodies: &[Body], direction: f32) -> Option<f32> {
-    let half = chunk_half_y(&part.shape);
-    let pose = bodies[part.body_index].motion.pose;
-    Some(
-        pose.compose(Pose::from_quat(Vec3::new(0.0, direction * half, 0.0), Quat::IDENTITY))
-            .position
-            .y,
-    )
-}
-
-fn legacy_ground_diagnostics(rig: &LegacyHumanoid, bodies: &[Body]) -> String {
-    let root = &bodies[rig.root_body_index].motion;
-    let linear_speed = Vec3::new(root.linear_velocity.x, 0.0, root.linear_velocity.z).length();
-    let yaw_rate = root.angular_velocity.y;
-    let motion = format!(
-        "state {:?} anim {:?}",
-        rig.motion_state(),
-        rig.active_animation_asset_id()
-    );
-    let Some(hit) = rig.floor_ray(bodies) else {
-        return format!(
-            "ground: {motion}  no hit within {:.1}  lin {:.2} yaw {:.2}",
-            rig.floor_ray_max_distance(), linear_speed, yaw_rate
-        );
-    };
-    let root_y = root.pose.position.y;
-    let target_y = hit.position.y + rig.desired_floor_altitude();
-    let feet = rig
-        .parts
-        .iter()
-        .filter(|part| part.name == "LeftLeg" || part.name == "RightLeg")
-        .filter_map(|part| part_extreme_y(part, bodies, -1.0))
-        .fold(f32::INFINITY, f32::min);
-    format!(
-        "ground: {motion}  hit {:.2}  root {:.2}/{:.2}  feet {:.2} ({:+.2})  lin {:.2} yaw {:.2}",
-        hit.position.y,
-        root_y,
-        target_y,
-        feet,
-        feet - hit.position.y,
-        linear_speed,
-        yaw_rate
-    )
-}
-
-fn legacy_seam_diagnostics(rig: &LegacyHumanoid, bodies: &[Body]) -> String {
-    let torso_top = rig
-        .parts
-        .iter()
-        .find(|part| part.name == "Torso")
-        .and_then(|part| part_extreme_y(part, bodies, 1.0));
-    let head_bottom = rig
-        .parts
-        .iter()
-        .find(|part| part.name == "Head")
-        .and_then(|part| part_extreme_y(part, bodies, -1.0));
-    match (torso_top, head_bottom) {
-        (Some(top), Some(bottom)) => format!("torso/head seam {:+.3}", bottom - top),
-        _ => "torso/head seam unavailable".to_string(),
-    }
-}
-
-fn render_part(part: &ImportedPart, lighting: WorldLighting) -> RenderObject {
-    // The exact 2016 diffuse maps are recorded by asset ID but current asset
-    // delivery requires authentication for them. Until they are available, the
-    // source shader configurations still decide which authored color survives:
-    // diffuse-const materials use BrickColor directly and every other material
-    // retains BrickColor rather than a generic grey stand-in.
-    let albedo = part.material.albedo_rgb(part.color_rgb, None);
-    let mesh = mesh_from_chunk_lit(&part.shape.to_mesh(), albedo, part.pose.frame.to_quat(), lighting);
-    let alpha = ((1.0 - part.transparency.clamp(0.0, 1.0)) * 255.0).round() as u8;
-    let mut mesh = mesh;
-    for vertex in &mut mesh.vertices {
-        vertex.color[3] = alpha;
-    }
-    RenderObject {
-        mesh,
-        position: part.pose.position,
-        rotation: Mat4::from_quat(part.pose.frame.to_quat()),
-        scale: Vec3::ONE,
-    }
-}
-
-fn spawn_position(parts: &[ImportedPart]) -> Vec3 {
-    parts
-        .iter()
-        .find(|part| part.is_spawn)
-        .map(|part| {
-            let half_height = bounds_for(part).y;
-            part.pose.position + Vec3::Y * (half_height + PLAYER_SIZE.y * 0.5 + 0.2)
-        })
-        .unwrap_or(Vec3::new(0.0, 8.0, 0.0))
-}
-
-fn bounds_for(part: &ImportedPart) -> Vec3 {
-    match part.shape {
-        Chunk::Box(shape) => shape.size * 0.5,
-        Chunk::Sphere(shape) => Vec3::splat(shape.radius),
-        Chunk::Wedge(shape) => shape.size * 0.5,
-        Chunk::Cylinder(shape) => Vec3::new(shape.radius, shape.height * 0.5, shape.radius),
-    }
-}
-
-fn discover_asset_roots(map_path: &std::path::Path) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    let cache = legacy_asset_cache_root(map_path);
-    if cache.is_dir() { roots.push(cache); }
-    for ancestor in map_path.ancestors() {
-        for relative in ["shareddata", "bin/preview/content"] {
-            let candidate = ancestor.join(relative);
-            if candidate.is_dir() && !roots.contains(&candidate) { roots.push(candidate); }
-        }
-    }
-    roots
-}
-
-fn load_legacy_source_mesh(asset_id: u64, roots: &[PathBuf]) -> Option<MeshData> {
-    let uri = format!("http://www.roblox.com/asset/?id={asset_id}");
-    let bytes = resolve_legacy_asset_bytes(&uri, roots)?;
-    match parse_file_mesh_v2(&bytes) {
-        Ok(mesh) => Some(mesh),
-        Err(error) => {
-            eprintln!("legacy mesh load failed: {asset_id} -> {error}");
-            None
-        }
-    }
-}
-
-fn load_sky_textures(sky: Option<&ImportedSky>, roots: &[PathBuf]) -> [Option<Texture2D>; 6] {
-    let fallback_uris = [
-        "rbxasset://sky/plainsky512_bk.jpg", "rbxasset://sky/plainsky512_dn.jpg",
-        "rbxasset://sky/plainsky512_ft.jpg", "rbxasset://sky/plainsky512_lf.jpg",
-        "rbxasset://sky/plainsky512_rt.jpg", "rbxasset://sky/plainsky512_up.jpg",
-    ];
-    let face_uris = sky.map(|sky| [
-        sky.skybox_bk.as_str(), sky.skybox_dn.as_str(), sky.skybox_ft.as_str(),
-        sky.skybox_lf.as_str(), sky.skybox_rt.as_str(), sky.skybox_up.as_str(),
-    ]);
-    std::array::from_fn(|index| {
-        let uri = face_uris.map(|faces| faces[index]).unwrap_or(fallback_uris[index]);
-        let legacy_alias = format!("rbxasset://sky/plainsky512_{}.jpg", ["bk", "dn", "ft", "lf", "rt", "up"][index]);
-        load_texture_uri(uri, roots).or_else(|| load_texture_uri(&legacy_alias, roots))
-    })
-}
-
-fn load_sky_details(sky: Option<&ImportedSky>, roots: &[PathBuf]) -> SkyDetails {
-    let default_sun = "rbxasset://sky/sun.jpg";
-    let default_moon = "rbxasset://sky/moon.jpg";
-    let sun_uri = sky.map_or(default_sun, |sky| sky.sun_texture.as_str());
-    let moon_uri = sky.map_or(default_moon, |sky| sky.moon_texture.as_str());
-    SkyDetails {
-        sun: load_texture_uri(sun_uri, roots).or_else(|| load_texture_uri(default_sun, roots)),
-        moon: load_texture_uri(moon_uri, roots).or_else(|| load_texture_uri(default_moon, roots)),
-        show_celestial_bodies: sky.map_or(true, |sky| sky.celestial_bodies_shown),
-        star_count: sky.map_or(3000, |sky| sky.star_count),
-        sun_angular_size: sky.map_or(21.0, |sky| sky.sun_angular_size),
-        moon_angular_size: sky.map_or(11.0, |sky| sky.moon_angular_size),
-    }
-}
-
-fn texture_load_debug(uri: &str, reason: &str) {
-    if std::env::var_os("PRIM_TEXTURE_DEBUG").is_none() {
-        return;
-    }
-    let key = format!("{uri} -> {reason}");
-    let newly_seen = TEXTURE_DEBUG_SEEN.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        slot.get_or_insert_with(HashSet::new).insert(key.clone())
-    });
-    if newly_seen {
-        eprintln!("texture load failed: {key}");
-    }
-}
-
-fn load_texture_uri(uri: &str, roots: &[PathBuf]) -> Option<Texture2D> {
-    let bytes = match resolve_legacy_asset_bytes(uri, roots) {
-        Some(bytes) => bytes,
-        None => {
-            texture_load_debug(uri, "asset not resolved");
-            return None;
-        }
-    };
-    let image = match Image::from_file_with_format(&bytes, None) {
-        Ok(image) => image,
-        Err(error) => {
-            texture_load_debug(uri, &format!("decode failed: {error}"));
-            return None;
-        }
-    };
-    Some(Texture2D::from_image(&image))
 }

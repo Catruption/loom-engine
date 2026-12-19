@@ -7,6 +7,9 @@ edition.workspace = true
 name = "play-classic"
 path = "src/main.rs"
 
+[features]
+library-runtime = ["dep:prim-library"]
+
 [dependencies]
 macroquad = { workspace = true }
 image = { workspace = true }
@@ -17,6 +20,7 @@ prim-camera = { path = "../../crates/prim-camera" }
 prim-core = { path = "../../crates/prim-core" }
 prim-effect = { path = "../../crates/prim-effect" }
 prim-input = { path = "../../crates/prim-input" }
+prim-library = { path = "../../crates/prim-library", optional = true }
 prim-legacy-humanoid = { path = "../../crates/prim-legacy-humanoid" }
 prim-legacy-import = { path = "../../crates/prim-legacy-import" }
 prim-math = { path = "../../crates/prim-math" }

@@ -1,0 +1,12 @@
+[package]
+name = "prim-library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prim-core = { path = "../prim-core" }
+prim-input = { path = "../prim-input" }
+serde = { workspace = true }
+serde_json = { workspace = true }

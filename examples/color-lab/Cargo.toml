@@ -1,0 +1,17 @@
+[package]
+name = "color-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "color-lab"
+path = "src/main.rs"
+
+[dependencies]
+macroquad = { workspace = true }
+image = { workspace = true, features = ["png"] }
+serde_json = { workspace = true }
+prim-color = { path = "../../crates/prim-color" }
+prim-render = { path = "../../crates/prim-render" }

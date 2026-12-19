@@ -1,0 +1,21 @@
+[package]
+name = "scale-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "scale-harness"
+path = "src/main.rs"
+
+[dependencies]
+prim-body = { path = "../../crates/prim-body" }
+prim-boundary = { path = "../../crates/prim-boundary" }
+prim-chunk = { path = "../../crates/prim-chunk" }
+prim-core = { path = "../../crates/prim-core" }
+prim-input = { path = "../../crates/prim-input" }
+prim-math = { path = "../../crates/prim-math" }
+prim-net = { path = "../../crates/prim-net" }
+prim-physics = { path = "../../crates/prim-physics" }
+prim-transport-loopback = { path = "../../crates/prim-transport-loopback" }

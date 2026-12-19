@@ -1,6 +1,6 @@
 /// A generational handle. 8 bytes. Never dereference a stale entity:
 /// `is_alive` on the allocator is the check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Entity {
     pub(crate) index: u32,
     pub(crate) generation: u32,
@@ -9,6 +9,14 @@ pub struct Entity {
 impl Entity {
     pub fn index(self) -> u32 { self.index }
     pub fn generation(self) -> u32 { self.generation }
+
+    /// Rebuild a handle from storage or a decoded packet. This does not prove
+    /// the handle is live: check it with `EntityAllocator::is_alive` before
+    /// using it in a world. Rejecting stale generations is the point of the
+    /// generation field, not of this constructor.
+    pub const fn from_parts(index: u32, generation: u32) -> Self {
+        Self { index, generation }
+    }
 }
 
 /// Spawns entities with unique (index, generation) pairs.

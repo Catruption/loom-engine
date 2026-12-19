@@ -8,11 +8,73 @@
 use prim_body::{Body, MotionDrive};
 use prim_math::{Frame, Pose, Quat, Vec3};
 
+mod backend;
 mod contacts;
 mod constraints;
+mod schedule;
 
-pub use contacts::{contact_pair, raycast_bodies, raycast_bodies_filtered, step_bodies, Contact, Ray, RayHit};
-pub use constraints::{ConstraintBinding, step_world};
+pub use backend::{LoomBackend, PhysicsBackend, LOOM_BACKEND};
+pub use contacts::{
+    contact_pair, raycast_bodies, raycast_bodies_filtered, raycast_bodies_query, step_bodies,
+    Contact, Ray, RayHit, RayQuery,
+};
+pub use constraints::{step_world, step_world_scheduled, ConstraintBinding, StepReport};
+pub use schedule::{SleepTracker, DEFAULT_SLEEP_SPEED, DEFAULT_SLEEP_TICKS};
+
+/// Step using an explicit backend.
+///
+/// Use this when a caller needs a selectable backend. Existing code should keep
+/// calling `step_world` until it has a reason to choose.
+pub fn step_world_with<B: PhysicsBackend + ?Sized>(
+    backend: &mut B,
+    bodies: &mut [Body],
+    constraints: &[ConstraintBinding],
+    dt: f32,
+    gravity: Vec3,
+    solver_iterations: u8,
+) -> Vec<Contact> {
+    backend.step_world(bodies, constraints, dt, gravity, solver_iterations)
+}
+
+/// Scheduled step using an explicit backend.
+pub fn step_world_scheduled_with<B: PhysicsBackend + ?Sized>(
+    backend: &mut B,
+    bodies: &mut [Body],
+    constraints: &[ConstraintBinding],
+    dt: f32,
+    gravity: Vec3,
+    solver_iterations: u8,
+    tracker: &mut SleepTracker,
+) -> (Vec<Contact>, StepReport) {
+    backend.step_world_scheduled(bodies, constraints, dt, gravity, solver_iterations, tracker)
+}
+
+/// Raycast using an explicit backend.
+pub fn raycast_bodies_query_with<B: PhysicsBackend + ?Sized>(
+    backend: &B,
+    bodies: &[Body],
+    query: RayQuery,
+    accept: &mut dyn FnMut(usize, &Body) -> bool,
+) -> Option<RayHit> {
+    backend.raycast(bodies, query, accept)
+}
+
+/// Source `Constants` from `App/v8kernel/Constants.cpp`:
+/// 30 long UI steps/s * 2 UI steps/long UI step * 4 world steps/UI step
+/// * 19 kernel steps/world step.
+pub const SOURCE_KERNEL_STEPS_PER_SECOND: f32 = 30.0 * 2.0 * 4.0 * 19.0;
+/// Source `SimBody::step()` damps angular momentum by this factor every kernel
+/// step. It is what keeps contact torque from spiralling a legacy rig.
+pub const SOURCE_ANGULAR_DAMPING_PER_KERNEL_STEP: f32 = 0.9998;
+
+/// Convert the source angular-momentum damping rate to one Loom step.
+///
+/// Damping a scalar angular velocity is equivalent to damping angular momentum
+/// here because the world inertia tensor cancels on both sides. The exponent
+/// keeps the decay source-shaped at any fixed step rate.
+pub fn source_angular_damping(dt: f32) -> f32 {
+    SOURCE_ANGULAR_DAMPING_PER_KERNEL_STEP.powf(SOURCE_KERNEL_STEPS_PER_SECOND * dt)
+}
 
 /// Advance one body by a fixed simulation step using semi-implicit Euler.
 ///
@@ -48,6 +110,12 @@ pub fn integrate_body(body: &mut Body, dt: f32, gravity: Vec3) {
     let force = body.motion.force + drive_force;
     body.motion.linear_velocity += (gravity + force * body.mass.inverse_mass) * dt;
     body.motion.pose.position += body.motion.linear_velocity * dt;
+
+    // Source `SimBody::step()` damps the incoming angular momentum before
+    // adding torque. Scalar damping is equivalent here because damping the
+    // world inertia tensor on both sides cancels. This is the missing term
+    // that let wall/corner contact torque spiral in Loom.
+    body.motion.angular_velocity *= source_angular_damping(dt);
 
     let drive_torque = body
         .motion
@@ -177,17 +245,44 @@ impl Default for AxisConstraint {
     }
 }
 
+/// Where a constraint drive's reaction impulse goes.
+///
+/// This is a generic solver policy, not a character class. A door motor can
+/// push back on its frame; a joint animation usually should not spin the body
+/// that holds the joint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriveReaction {
+    /// Equal and opposite impulse on both endpoints. Default for ordinary
+    /// mechanisms where the source frame should feel the motor's load.
+    Balanced,
+    /// The source endpoint is an inertial reference for this drive. Only the
+    /// target endpoint receives the impulse, so a walking leg cannot slowly
+    /// twist its own torso. Contacts on the target are still solved normally.
+    SourceKinematic,
+}
+
+impl Default for DriveReaction {
+    fn default() -> Self {
+        Self::Balanced
+    }
+}
+
 /// A force-limited velocity servo applied along one constraint axis.
 ///
 /// `stiffness / damping` chooses how quickly the axis closes on `target`;
 /// `max_force` caps the impulse acquired over one step. Drives are setpoints,
-/// not raw forces re-applied by every solver iteration.
+/// not raw forces re-applied by every solver iteration. `reaction` chooses
+/// whether the source frame absorbs motor torque or stays kinematic.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AxisDrive {
     pub target: f32,
     pub stiffness: f32,
     pub damping: f32,
     pub max_force: f32,
+    /// Ceiling on the closing speed chosen by the servo, in coordinate units
+    /// per second. Force caps and hard body-speed clamps still apply after it.
+    pub max_speed: f32,
+    pub reaction: DriveReaction,
 }
 
 /// The six coordinate axes of a constraint's endpoint frames.
@@ -283,7 +378,7 @@ mod tests {
     fn box_body(size: Vec3, position: Vec3) -> Body {
         let mut body = Body::with_mass(Chunk::Box(BoxChunk::new(size)), 1.0).unwrap();
         body.motion.pose = Pose::from_quat(position, Quat::IDENTITY);
-        body.collision = CollisionSettings { solve_contacts: true, queryable: true, report_overlaps: false, friction: 0.5, group: 0 };
+        body.collision = CollisionSettings { friction: 0.3, ..body.collision };
         body
     }
 
@@ -337,6 +432,108 @@ mod tests {
     }
 
     #[test]
+    fn joint_drive_reaction_can_leave_the_source_kinematic() {
+        let drive = |reaction| AxisDrive {
+            target: 0.5,
+            stiffness: 12_000.0,
+            damping: 200.0,
+            max_force: 12_000.0,
+            max_speed: 20.0,
+            reaction,
+        };
+        let run = |reaction| {
+            let mut bodies = vec![box_body(Vec3::splat(2.0), Vec3::ZERO), box_body(Vec3::splat(2.0), Vec3::ZERO)];
+            let hinge = ConstraintBinding {
+                body_a: 0,
+                body_b: 1,
+                constraint: Constraint::fixed(Pose::IDENTITY, Pose::IDENTITY)
+                    .with_axis(ConstraintAxis::AngularX, AxisConstraint::Free)
+                    .with_drive(ConstraintAxis::AngularX, drive(reaction)),
+            };
+            step_world(&mut bodies, &[hinge], 1.0 / 60.0, Vec3::ZERO, 4);
+            bodies
+        };
+
+        let balanced = run(DriveReaction::Balanced);
+        assert!(balanced[0].motion.angular_velocity.x < -0.01, "balanced motor should load its source");
+        assert!(balanced[1].motion.angular_velocity.x > 0.01);
+
+        let kinematic = run(DriveReaction::SourceKinematic);
+        assert_eq!(kinematic[0].motion.angular_velocity, Vec3::ZERO, "animation motor twisted its parent");
+        assert!(kinematic[1].motion.angular_velocity.x > 0.01, "source-kinematic motor did not move its target");
+    }
+
+    #[test]
+    fn source_kinematic_hinge_keeps_an_offset_anchor_attached() {
+        let mut bodies = vec![
+            box_body(Vec3::splat(2.0), Vec3::ZERO),
+            box_body(Vec3::splat(2.0), Vec3::new(0.0, -1.0, 0.0)),
+        ];
+        let source_anchor = Pose::IDENTITY;
+        let target_anchor = Pose::from_quat(Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY);
+        let hinge = ConstraintBinding {
+            body_a: 0,
+            body_b: 1,
+            constraint: Constraint::fixed(source_anchor, target_anchor)
+                .with_axis(ConstraintAxis::AngularX, AxisConstraint::Free)
+                .with_drive(ConstraintAxis::AngularX, AxisDrive {
+                    target: 1.0,
+                    stiffness: 12_000.0,
+                    damping: 200.0,
+                    max_force: 12_000.0,
+                    max_speed: 20.0,
+                    reaction: DriveReaction::SourceKinematic,
+                }),
+        };
+        for _ in 0..4 {
+            step_world(&mut bodies, &[hinge], 1.0 / 60.0, Vec3::ZERO, 8);
+        }
+        assert_eq!(
+            bodies[0].motion.linear_velocity,
+            Vec3::ZERO,
+            "locked axes of a source-kinematic motor pushed its mount"
+        );
+        assert_eq!(
+            bodies[0].motion.angular_velocity,
+            Vec3::ZERO,
+            "locked axes of a source-kinematic motor twisted its mount"
+        );
+        let a = bodies[0].motion.pose.compose(source_anchor).position;
+        let b = bodies[1].motion.pose.compose(target_anchor).position;
+        // The velocity-level linear solve leaves a small first-order gap while
+        // a fast new motor spins up; it must not open into a visible detaching
+        // joint the way a pure couple did.
+        assert!((a - b).length() < 0.1, "offset hinge opened to {:?} vs {:?}", a, b);
+    }
+
+    #[test]
+    fn angular_damping_uses_the_source_rate_at_sixty_hz() {
+        let factor = source_angular_damping(1.0 / 60.0);
+        // 4560 kernel steps/s divided by 60 Loom steps/s is 76 source steps.
+        assert!((factor - 0.9998_f32.powf(76.0)).abs() < 1.0e-6);
+        assert!(factor > 0.98 && factor < 0.99, "unexpected damping: {factor}");
+    }
+
+    #[test]
+    fn integrate_damps_angular_velocity_before_torque() {
+        let mut body = box_body(Vec3::ONE, Vec3::ZERO);
+        body.motion.angular_velocity = Vec3::new(4.0, 0.0, 0.0);
+        let factor = source_angular_damping(1.0 / 60.0);
+        integrate_body(&mut body, 1.0 / 60.0, Vec3::ZERO);
+        assert!(
+            (body.motion.angular_velocity.x - 4.0 * factor).abs() < 1.0e-4,
+            "angular velocity should decay at the source rate: {:?}",
+            body.motion.angular_velocity
+        );
+    }
+
+    #[test]
+    fn contact_friction_follows_the_legacy_source_rule() {
+        assert_eq!(crate::contacts::source_friction(0.3, 0.5), 0.3);
+        assert!((crate::contacts::source_friction(1.2, 0.5) - 0.7).abs() < 1.0e-6);
+    }
+
+    #[test]
     fn clamp_motion_bounds_extreme_velocity() {
         let mut body = box_body(Vec3::ONE, Vec3::ZERO);
         body.motion.angular_velocity = Vec3::splat(1.0e12);
@@ -348,5 +545,141 @@ mod tests {
         body.motion.angular_velocity = Vec3::NAN;
         clamp_motion(&mut body);
         assert_eq!(body.motion.angular_velocity, Vec3::ZERO);
+    }
+
+    fn still_pair() -> (Vec<Body>, Vec<ConstraintBinding>) {
+        let bodies = vec![
+            box_body(Vec3::splat(2.0), Vec3::ZERO),
+            box_body(Vec3::splat(2.0), Vec3::ZERO),
+        ];
+        let weld = ConstraintBinding {
+            body_a: 0,
+            body_b: 1,
+            constraint: Constraint::fixed(Pose::IDENTITY, Pose::IDENTITY),
+        };
+        (bodies, vec![weld])
+    }
+
+    #[test]
+    fn scheduled_step_sleeps_still_bodies_and_skips_their_bindings() {
+        let (mut bodies, constraints) = still_pair();
+        let mut tracker = SleepTracker::with_thresholds(2, 0.01, 5);
+        let (_, first) = step_world_scheduled(&mut bodies, &constraints, 1.0 / 60.0, Vec3::ZERO, 4, &mut tracker);
+        assert_eq!(first.bindings_active, 1);
+        assert_eq!(first.bindings_solved, 4);
+        assert_eq!(first.bodies_integrated, 2);
+
+        let mut last = first;
+        for _ in 0..10 {
+            last = step_world_scheduled(&mut bodies, &constraints, 1.0 / 60.0, Vec3::ZERO, 4, &mut tracker).1;
+        }
+        assert_eq!(last.bindings_total, 1);
+        assert_eq!(last.bindings_active, 0);
+        assert_eq!(last.bindings_solved, 0);
+        assert_eq!(last.bodies_integrated, 0);
+        assert_eq!(last.bodies_sleeping, 2);
+    }
+
+    #[test]
+    fn constraint_drive_keeps_its_endpoints_awake() {
+        let (mut bodies, constraints) = still_pair();
+        let mut driven = constraints.clone();
+        driven[0].constraint = Constraint::fixed(Pose::IDENTITY, Pose::IDENTITY)
+            .with_axis(ConstraintAxis::AngularX, AxisConstraint::Free)
+            .with_drive(ConstraintAxis::AngularX, AxisDrive {
+                target: 0.5,
+                stiffness: 12_000.0,
+                damping: 200.0,
+                max_force: 12_000.0,
+                max_speed: 20.0,
+                reaction: DriveReaction::Balanced,
+            });
+        let mut tracker = SleepTracker::new(2);
+        let mut last = StepReport::default();
+        for _ in 0..40 {
+            last = step_world_scheduled(&mut bodies, &driven, 1.0 / 60.0, Vec3::ZERO, 4, &mut tracker).1;
+        }
+        assert_eq!(last.bodies_sleeping, 0);
+        assert_eq!(last.bindings_active, 1);
+        assert_eq!(last.bodies_integrated, 2);
+    }
+
+    #[test]
+    fn contact_wakes_a_sleeping_body() {
+        let mut bodies = vec![
+            box_body(Vec3::splat(2.0), Vec3::ZERO),
+            box_body(Vec3::splat(2.0), Vec3::new(4.0, 0.0, 0.0)),
+        ];
+        let mut tracker = SleepTracker::with_thresholds(2, 0.01, 5);
+        for _ in 0..10 {
+            step_world_scheduled(&mut bodies, &[], 1.0 / 60.0, Vec3::ZERO, 1, &mut tracker);
+        }
+        assert!(tracker.is_asleep(1));
+
+        bodies[0].motion.linear_velocity = Vec3::X * 8.0;
+        let mut woke = false;
+        for _ in 0..30 {
+            step_world_scheduled(&mut bodies, &[], 1.0 / 60.0, Vec3::ZERO, 1, &mut tracker);
+            if !tracker.is_asleep(1) {
+                woke = true;
+                break;
+            }
+        }
+        assert!(woke, "a moving body should wake a sleeping neighbour on contact");
+    }
+
+    #[test]
+    fn scheduled_step_prunes_immovable_pairs() {
+        let mut bodies = vec![Body::immovable(Chunk::Box(BoxChunk::cube(1.0))).unwrap()];
+        bodies.push(Body::immovable(Chunk::Box(BoxChunk::cube(1.0))).unwrap());
+        let weld = ConstraintBinding {
+            body_a: 0,
+            body_b: 1,
+            constraint: Constraint::fixed(Pose::IDENTITY, Pose::IDENTITY),
+        };
+        let mut tracker = SleepTracker::new(2);
+        let (_, report) = step_world_scheduled(&mut bodies, &[weld], 1.0 / 60.0, Vec3::ZERO, 4, &mut tracker);
+        assert_eq!(report.bindings_total, 1);
+        assert_eq!(report.bindings_active, 0);
+        assert_eq!(report.bindings_solved, 0);
+    }
+
+    #[test]
+    fn wake_all_restores_integration() {
+        let (mut bodies, constraints) = still_pair();
+        let mut tracker = SleepTracker::with_thresholds(2, 0.01, 5);
+        for _ in 0..10 {
+            step_world_scheduled(&mut bodies, &constraints, 1.0 / 60.0, Vec3::ZERO, 4, &mut tracker);
+        }
+        assert_eq!(tracker.sleeping_count(), 2);
+        tracker.wake_all();
+        let (_, report) = step_world_scheduled(&mut bodies, &constraints, 1.0 / 60.0, Vec3::ZERO, 4, &mut tracker);
+        assert_eq!(report.bodies_integrated, 2);
+        assert_eq!(report.bindings_solved, 4);
+    }
+
+    #[test]
+    fn moving_constraint_partner_wakes_a_sleeping_body() {
+        let (mut bodies, constraints) = still_pair();
+        let mut hinged = constraints.clone();
+        hinged[0].constraint = Constraint::fixed(
+            Pose::IDENTITY,
+            Pose::new(Vec3::new(-4.0, 0.0, 0.0), Frame::IDENTITY),
+        )
+        .with_axis(ConstraintAxis::LinearX, AxisConstraint::Free);
+
+        let mut tracker = SleepTracker::with_thresholds(2, 0.01, 3);
+        for _ in 0..10 {
+            step_world_scheduled(&mut bodies, &[], 1.0 / 60.0, Vec3::ZERO, 1, &mut tracker);
+        }
+        assert_eq!(tracker.sleeping_count(), 2);
+
+        bodies[0].motion.linear_velocity = Vec3::X * 4.0;
+        let (_, report) =
+            step_world_scheduled(&mut bodies, &hinged, 1.0 / 60.0, Vec3::ZERO, 1, &mut tracker);
+        assert_eq!(
+            report.bodies_sleeping, 0,
+            "a solved binding can move a sleeping endpoint, so the whole graph must wake"
+        );
     }
 }

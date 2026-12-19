@@ -1,7 +1,46 @@
-//! Timestamped input and state histories for replay and network reconciliation.
+//! Timestamped input/state histories, spatial interest management, and wire
+//! data for both directions of a shared simulation.
 //!
-//! This crate stores simulation history. It does not decide which machine is
-//! authoritative or how a particular game corrects prediction errors.
+//! This crate stores simulation history, broadphase membership, versioned
+//! snapshot diffs with per-connection acknowledgement state, clock samples,
+//! and versioned input frames/batches. Shadow lanes and clock offsets are
+//! role labels and estimates supplied by the caller. It does not decide which
+//! machine is authoritative, open sockets, or how a game corrects clocks and
+//! prediction errors.
+
+mod clock;
+mod clock_wire;
+mod correction;
+mod delta;
+mod input_wire;
+mod relevancy;
+mod replay;
+mod shadow;
+
+pub use clock::{ClockError, ClockEstimate, ClockSample, ClockWindow};
+pub use clock_wire::{
+    decode_clock_sample, decode_clock_samples, encode_clock_sample, encode_clock_samples,
+    ClockWireError,
+};
+pub use correction::{
+    plan_correction, plan_correction_with_error, pose_error, CorrectionKind, CorrectionPlan,
+    CorrectionPolicy,
+};
+pub use delta::{
+    decode_delta, decode_pose, diff, encode_delta, encode_pose, CapabilityChange, CapabilityId,
+    read_varint, write_varint, DecodedDelta, DeltaEncoder, DeltaError, RelationChange,
+    RelationState, Snapshot, POSE_WIRE_LEN, POSE_POSITION_SCALE,
+};
+pub use input_wire::{
+    decode_input_batch, decode_input_frame, encode_input_batch, encode_input_frame, InputWireError,
+};
+pub use relevancy::{RelevancyIndex, RelevancyView, ViewDelta};
+pub use replay::{
+    replay_state, review_claim, ClaimReview, HitClaim, Replay, ReplayError,
+};
+pub use shadow::{
+    reconcile_pose_at, PoseShadowReconciliation, ShadowDifference, ShadowError, ShadowPair,
+};
 
 use prim_core::{Entity, Tick};
 use prim_input::{InputFrame, InputStreamId};
@@ -113,6 +152,14 @@ impl<T> StateHistory<T> {
 
     pub fn at(&self, tick: Tick) -> Option<&T> {
         self.states.get(&tick)
+    }
+
+    pub fn last_tick(&self) -> Option<Tick> {
+        self.states.last_key_value().map(|(&tick, _)| tick)
+    }
+
+    pub fn ticks(&self) -> impl Iterator<Item = Tick> + '_ {
+        self.states.keys().copied()
     }
 
     /// Find the newest snapshot at or before a correction/replay tick.

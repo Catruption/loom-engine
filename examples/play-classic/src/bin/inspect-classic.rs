@@ -51,6 +51,21 @@ fn main() {
         .count();
     println!("  derived primitive shapes: {primitive_cylinders} cylinders");
 
+    // Authored SurfaceType values in NormalId order. The visual surface pass
+    // derives patterns from these exact values rather than guessing from
+    // material colors or decal textures.
+    let face_names = ["Right", "Top", "Back", "Left", "Bottom", "Front"];
+    for (face, name) in face_names.iter().enumerate() {
+        let mut counts = std::collections::BTreeMap::new();
+        for part in &map.parts {
+            *counts.entry(part.surfaces[face]).or_insert(0usize) += 1;
+        }
+        let rendered: Vec<_> = counts.iter()
+            .map(|(value, count)| format!("{}={}", prim_legacy_import::surface_type_name(*value), count))
+            .collect();
+        println!("  SurfaceType {name}: {}", rendered.join(" "));
+    }
+
     // Validate the full boundary: importer source data -> scene document ->
     // live stores -> derived solver bindings.
     let scene_bytes = map.scene_json_bytes().expect("scene document should build");
@@ -77,6 +92,16 @@ fn main() {
         scene.skipped_surface_layers,
         scene.attachment_count,
     );
+    println!(
+        "  lighting: GlobalShadows {}; clock {:.2}; latitude {:.4}; brightness {:.2}",
+        map.lighting.global_shadows,
+        map.lighting.clock_time,
+        map.lighting.geographic_latitude,
+        map.lighting.brightness,
+    );
+    for layer in &scene.surface_layers {
+        println!("  surface layer face {} texture {}", layer.face, layer.texture_uri);
+    }
 
     let mut output = None;
     let mut asset_roots = Vec::new();

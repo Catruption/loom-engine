@@ -1,0 +1,10 @@
+[package]
+name = "prim-transport-loopback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prim-boundary = { path = "../prim-boundary" }
+prim-core = { path = "../prim-core" }

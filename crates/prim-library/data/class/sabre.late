@@ -1,0 +1,661 @@
+// Loom format source for the source-backed Sabre class.
+// This file is authored data; sabre.json is the generated parity oracle.
+
+capabilities := [λcap/action, λcap/effect, λcap/inventory, λcap/inventory/item/sabre, λcap/slot/hand]
+
+πfx/groundcracks := [a ∈ I64, b ∈ I64, v ∈ F64]
+                  -> λeffect/sabre/sabredawn/groundcracks
+                  |- λcap/effect
+                  {
+                      λconfig/sound/id := a
+                      λconfig/sound/id/secondary := b
+                      λconfig/sound/volume := v
+                  }
+
+πcombat/sabredawn := [r ∈ F64, x ∈ F64, y ∈ F64, z ∈ F64, d ∈ I64, s ∈ F64, sp ∈ F64, dur ∈ F64, fade ∈ F64, steer ∈ Bool]
+                   -> λeffect/sabre/sabredawn/wind_orbs
+                   |- λcap/combat
+                   {
+                       λeffect/01/sabre/sabredawn/wind_trails := [+]
+                       λeffect/02/sabre/sabredawn/slash := [+]
+                       λeffect/03/sabre/sabredawn/hitbox := [+]
+                       λevent/hitbox := λevent/action/sabredawn/hitbox
+                       λconfig/hitbox/radius := r
+                       λconfig/hitbox/offset_x := x
+                       λconfig/hitbox/offset_y := y
+                       λconfig/hitbox/offset_z := z
+                       λconfig/hitbox/damage := d
+                       λconfig/hitbox/stun := s
+                       λconfig/dash/speed := sp
+                       λconfig/dash/duration := dur
+                       λconfig/dash/fadestart := fade
+                       λconfig/dash/steering := steer
+                   }
+
+πcancel/only := [m ∈ Name, t ∈ List, e ∈ Id]
+              -> λaction/cancel
+              |- λcap/action
+              {
+                  λcancel/cancel := m
+                  λcancel/actionable := m
+                  λcancel/targets := t
+                  λevent/cancel := e
+              }
+
+πcancel/exclude := [m ∈ Name, t ∈ List, e ∈ Id]
+                 -> λaction/cancel
+                 |- λcap/action
+                 {
+                     λcancel/cancel := m
+                     λcancel/actionable := m
+                     λcancel/targets := t
+                     λevent/cancel := e
+                 }
+
+πwindow/actionable := [m ∈ List, e ∈ Id]
+                    -> λaction/cancel
+                    |- λcap/action
+                    {
+                        λcancel/actionable := Any
+                        λcancel/modes := m
+                        λcancel/until_request := [+]
+                        λevent/window := e
+                    }
+
+πaction/checkfollowup := [e ∈ Id]
+                       -> λaction/result
+                       |- λcap/action
+                       {
+                           λevent/check := e
+                       }
+
+
+λconfig/sabre/source := {
+    λconfig/source/class_id := "sabre"
+    λconfig/source/classconfig := "classconfig"
+    λconfig/source/runtime := "serverruntime"
+    λconfig/source/assets := "assets"
+    λconfig/source/animation_registry := "registry"
+    λconfig/source/rate_expression := "1/60"
+    λconfig/source/runtime.hitbox_scale_mult := 1.0
+    λconfig/source/runtime.knockback_mult := 0.6
+    λconfig/source/runtime.damage_mult := 1.0
+    λconfig/source/runtime.default_walk_speed := 16.0
+    λconfig/source/runtime.combat_mode := "PvP"
+    λconfig/source/runtime.force_sabre_ownership := [-]
+    λconfig/source/runtime.no_cooldown_expression := "RunService:IsStudio()"
+    λconfig/source/runtime.force_ugc := [-]
+    λconfig/source/runtime.palette_swap_cooldown := 0.15
+    λconfig/source/runtime.animation_speed.pvp := 1.0
+    λconfig/source/runtime.animation_speed.pve := 1.5
+    λconfig/source/runtime.attack_direction.flatten_y := [+]
+    λconfig/source/runtime.attack_direction.min_flat_magnitude := 0.1
+    λconfig/source/runtime.attack_direction.fallback_x := 0.0
+    λconfig/source/runtime.attack_direction.fallback_y := 0.0
+    λconfig/source/runtime.attack_direction.fallback_z := 1.0
+    λconfig/source/runtime.raycast.filter_type := "Exclude"
+    λconfig/source/runtime.raycast.respect_can_collide := [+]
+    λconfig/source/runtime.audio.slash.0 := 17772894570
+    λconfig/source/runtime.audio.slash.1 := 4766120930
+    λconfig/source/runtime.audio.slash.2 := 4766121030
+    λconfig/source/runtime.audio.slash.3 := 4766121138
+    λconfig/mode.default := "PvP"
+    λconfig/form.default := "art"
+    λconfig/forms.0 := "art"
+    λconfig/forms.1 := "aberrant"
+    λconfig/queue_window := 1.0
+    λconfig/modes.PvP.queue_window := 0.3
+    λconfig/modes.PvE.queue_window := 0.5
+    λconfig/modes.PvE.vectorInput.enabled := [+]
+    λconfig/modes.PvE.vectorInput.reset_timeout := 0.6
+    λconfig/modes.PvE.vectorInput.active_flash_time := 0.3
+    λconfig/modes.PvE.vectorInput.radius := 90.0
+    λconfig/modes.PvE.vectorInput.dot_size := 22.0
+    λconfig/modes.PvE.vectorInput.line_thickness := 15.0
+    λconfig/modes.PvE.vectorInput.chevron_arm_length := 20.0
+    λconfig/modes.PvE.vectorInput.chevron_thickness := 6.0
+    λconfig/modes.PvE.vectorInput.chevron_vertex_distance := 18.0
+    λconfig/modes.PvE.vectorInput.line_end_distance := 15.0
+    λconfig/modes.PvE.vectorInput.arc_segments := 10
+    λconfig/modes.PvE.vectorInput.arc_bow_factor := 1.35
+    λconfig/vector.enabled := [+]
+    λconfig/vector.update_rate := 0.04
+    λconfig/vector.flatten_y := [+]
+    λconfig/vector.min_magnitude := 0.99
+    λconfig/vector.max_magnitude := 1.01
+    λconfig/input.mouse.primary := "mouse.M1"
+    λconfig/input.chord.modifier := "mouse.M1"
+    λconfig/input.keyboard.forward := "qwerty.w"
+    λconfig/input.keyboard.back := "qwerty.s"
+    λconfig/input.keyboard.left := "qwerty.a"
+    λconfig/input.keyboard.right := "qwerty.d"
+    λconfig/actions.palette.forward := "qwerty.h"
+    λconfig/actions.palette.backward := "qwerty.n"
+    λconfig/actions.unequip := "qwerty.u"
+    λconfig/actions.toggle_combat_mode.key := "qwerty.p"
+    λconfig/actions.toggle_combat_mode.modifier := "qwerty.y"
+    λconfig/actions.toggle_form := "qwerty.leftcontrol"
+}
+
+λstate_machine/sabre/action := {
+    λinitial := λstate/Idle
+    λstate/Idle := { λkind := "Traversal" }
+    λstate/Startup := { λkind := "Traversal" λtimeout := 120 λprofile := { λconfig/input.auto_rotate := [-] λconfig/movement.forced := [+] } }
+    λstate/Active := { λkind := "Traversal" λtimeout := 300 λprofile := { λconfig/input.auto_rotate := [-] λconfig/movement.forced := [+] } λcleanup_effects := [λeffect/sabre/sabredawn/groundcracks, λeffect/sabre/sabredawn/wind_orbs, λeffect/sabre/sabredawn/wind_trails, λeffect/sabre/sabredawn/slash, λeffect/sabre/sabredawn/hitbox] }
+    λstate/Recovery := { λkind := "Traversal" λtimeout := 1 λprofile := { λconfig/input.auto_rotate := [-] λconfig/movement.forced := [+] } λcleanup_effects := [λeffect/sabre/sabredawn/groundcracks, λeffect/sabre/sabredawn/wind_orbs, λeffect/sabre/sabredawn/wind_trails, λeffect/sabre/sabredawn/slash, λeffect/sabre/sabredawn/hitbox] }
+    λstate/Faulted := { λkind := "Traversal" λtimeout := 1 λcleanup_effects := [λeffect/sabre/sabredawn/groundcracks, λeffect/sabre/sabredawn/wind_orbs, λeffect/sabre/sabredawn/wind_trails, λeffect/sabre/sabredawn/slash, λeffect/sabre/sabredawn/hitbox] }
+    λtransition := [λaction/launch, λstate/Idle, λstate/Startup, 100]
+    λtransition := [λaction/startup_finished, λstate/Startup, λstate/Active, 100]
+    λtransition := [λevent/timeout, λstate/Startup, λstate/Active, 90]
+    λtransition := [λaction/timeline_finished, λstate/Active, λstate/Recovery, 100]
+    λtransition := [λevent/timeout, λstate/Active, λstate/Recovery, 90]
+    λtransition := [λaction/recovery_finished, λstate/Recovery, λstate/Idle, 100]
+    λtransition := [λevent/timeout, λstate/Recovery, λstate/Idle, 90]
+    λtransition := [λaction/interrupt, λstate/Startup, λstate/Idle, 200]
+    λtransition := [λaction/interrupt, λstate/Active, λstate/Idle, 200]
+    λtransition := [λaction/interrupt, λstate/Recovery, λstate/Idle, 200]
+    λtransition := [λevent/fault, λstate/Idle, λstate/Faulted, 1000]
+    λtransition := [λevent/fault, λstate/Startup, λstate/Faulted, 1000]
+    λtransition := [λevent/fault, λstate/Active, λstate/Faulted, 1000]
+    λtransition := [λevent/fault, λstate/Recovery, λstate/Faulted, 1000]
+    λtransition := [λevent/timeout, λstate/Faulted, λstate/Idle, 100]
+}
+
+λeffect/sabre/sabredawn/groundcracks := {
+    λrequires := [λcap/effect]
+    λttl := [25]
+    λcleanup := [λcleanup/OnOwnerDestroyed, λcleanup/OnOwnerEpochChange, λcleanup/OnTtlExpired]
+    λmax_instances := [1]
+}
+
+λeffect/sabre/sabredawn/wind_orbs := {
+    λrequires := [λcap/effect]
+    λttl := [16]
+    λcleanup := [λcleanup/OnOwnerDestroyed, λcleanup/OnOwnerEpochChange, λcleanup/OnTtlExpired]
+    λstate_guard := [λstate_machine/sabre/action, [λstate/Startup, λstate/Active]]
+    λmax_instances := [1]
+}
+
+λeffect/sabre/sabredawn/wind_trails := {
+    λrequires := [λcap/effect]
+    λttl := [16]
+    λcleanup := [λcleanup/OnOwnerDestroyed, λcleanup/OnOwnerEpochChange, λcleanup/OnTtlExpired]
+    λstate_guard := [λstate_machine/sabre/action, [λstate/Startup, λstate/Active]]
+    λmax_instances := [1]
+}
+
+λeffect/sabre/sabredawn/slash := {
+    λrequires := [λcap/effect]
+    λttl := [16]
+    λcleanup := [λcleanup/OnOwnerDestroyed, λcleanup/OnOwnerEpochChange, λcleanup/OnTtlExpired]
+    λstate_guard := [λstate_machine/sabre/action, [λstate/Startup, λstate/Active]]
+    λmax_instances := [1]
+}
+
+λeffect/sabre/sabredawn/hitbox := {
+    λrequires := [λcap/effect]
+    λttl := [16]
+    λcleanup := [λcleanup/OnOwnerDestroyed, λcleanup/OnOwnerEpochChange, λcleanup/OnTtlExpired]
+    λstate_guard := [λstate_machine/sabre/action, [λstate/Startup, λstate/Active]]
+    λmax_instances := [1]
+}
+
+λaction/Dreaming := {
+    attack := λattack/sabreDawn
+    animation := λanimation/sabre/SabreDawn
+    cooldown := [60]
+    λshortcut := ["mouse.M1", λaction/BlueHour]
+    λbind := ["PvP", "art", "single", "mouse.M1", λaction/Dreaming]
+    λbind := ["PvE", "art", "vector", "qwerty.s", "qwerty.a", λaction/Dreaming]
+    timeline := @60 {
+        startup := [29]
+        duration := [44]
+        @4 : πfx/groundcracks[168514932, 8388538969, 0.7]
+        @29 : πcombat/sabredawn[15.0, 0.0, 0.0, -7.5, 15, 1.0, 60.0, 0.7, 0.3, [-]]
+        @44 : πcancel/only[Only, [λaction/BlueHour], λaction/cancel/BlueHour]
+    }
+}
+
+λaction/BlueHour := {
+    attack := λattack/intervention
+    animation := λanimation/sabre/Intervention
+    cooldown := [1200]
+    queueable := [-]
+    timeline := @60 {
+        startup := [6]
+        duration := [40]
+    }
+}
+
+λaction/LastDawn := {
+    attack := λattack/overhead
+    animation := λanimation/sabre/SabreDawnOverhead
+    cooldown := [600]
+    λbind := ["PvP", "aberrant", "single", "mouse.M1", λaction/LastDawn]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.s", "qwerty.w", λaction/LastDawn]
+    timeline := @60 {
+        startup := [9]
+        duration := [99]
+        @69 : πwindow/actionable[["PvE"], λaction/cancel/window]
+    }
+}
+
+λaction/WaistSlash := {
+    attack := λattack/waistSlash
+    animation := λanimation/sabre/WaistSlash
+    cooldown := [420]
+    λbind := ["PvP", "art", "single", "qwerty.z", λaction/WaistSlash]
+    λbind := ["PvE", "art", "vector", "qwerty.a", "qwerty.w", λaction/WaistSlash]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.a", "qwerty.w", λaction/WaistSlash]
+    timeline := @60 {
+        startup := [36]
+        duration := [52]
+    }
+}
+
+λaction/Decimation := {
+    attack := λattack/decimation
+    animation := λanimation/sabre/Decimation
+    cooldown := [420]
+    λbind := ["PvP", "aberrant", "single", "qwerty.z", λaction/Decimation]
+    λbind := ["PvE", "art", "vector", "qwerty.d", "qwerty.a", λaction/Decimation]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.d", "qwerty.a", λaction/Decimation]
+    timeline := @60 {
+        startup := [9]
+        duration := [81]
+    }
+}
+
+λaction/UpperSlash := {
+    attack := λattack/forwardSlash
+    animation := λanimation/sabre/ForwardSlash
+    cooldown := [120]
+    λbind := ["PvP", "art", "single", "qwerty.x", λaction/UpperSlash]
+    λbind := ["PvE", "art", "vector", "qwerty.s", "qwerty.w", λaction/UpperSlash]
+    timeline := @60 {
+        startup := [19]
+        duration := [38]
+    }
+}
+
+λaction/Bringer := {
+    attack := λattack/sabreBringer
+    animation := λanimation/sabre/SabreBringer
+    cooldown := [420]
+    λbind := ["PvP", "aberrant", "single", "qwerty.x", λaction/Bringer]
+    λbind := ["PvE", "art", "vector", "qwerty.a", "qwerty.d", λaction/Bringer]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.a", "qwerty.d", λaction/Bringer]
+    timeline := @60 {
+        startup := [17]
+        duration := [112]
+    }
+}
+
+λaction/ForwardStab := {
+    attack := λattack/sabreStab
+    animation := λanimation/sabre/SabreStab
+    cooldown := [240]
+    λbind := ["PvP", "art", "single", "qwerty.c", λaction/ForwardStab]
+    λbind := ["PvE", "art", "vector", "qwerty.d", "qwerty.w", λaction/ForwardStab]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.d", "qwerty.w", λaction/ForwardStab]
+    timeline := @60 {
+        startup := [21]
+        duration := [40]
+    }
+}
+
+λaction/Starlight := {
+    attack := λattack/starlight
+    animation := λanimation/sabre/ForwardSlash
+    cooldown := [600]
+    λbind := ["PvP", "aberrant", "single", "qwerty.c", λaction/Starlight]
+    λbind := ["PvE", "art", "vector", "qwerty.d", "qwerty.s", λaction/Starlight]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.d", "qwerty.s", λaction/Starlight]
+    timeline := @60 {
+        startup := [2]
+        duration := [64]
+    }
+}
+
+λaction/Teatime := {
+    attack := λattack/teaTime
+    animation := λanimation/sabre/TeaTime
+    cooldown := [1200]
+    λbind := ["PvP", "art", "single", "qwerty.v", λaction/Teatime]
+    λbind := ["PvP", "aberrant", "single", "qwerty.v", λaction/Teatime]
+    λbind := ["PvE", "art", "vector", "qwerty.a", "qwerty.s", λaction/Teatime]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.a", "qwerty.s", λaction/Teatime]
+    timeline := @60 {
+        startup := [2]
+        duration := [105]
+    }
+}
+
+λaction/Mixture := {
+    attack := λattack/Mixture
+    animation := λanimation/sabre/Mixture
+    cooldown := [300]
+    λbind := ["PvE", "art", "vector", "qwerty.w", "qwerty.d", λaction/Mixture]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.w", "qwerty.d", λaction/Mixture]
+    timeline := @60 {
+        startup := [31]
+        duration := [78]
+    }
+}
+
+λaction/Stir := {
+    attack := λattack/Stir
+    animation := λanimation/sabre/Stir
+    cooldown := [1200]
+    λbind := ["PvE", "art", "vector", "qwerty.s", "qwerty.d", λaction/Stir]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.s", "qwerty.d", λaction/Stir]
+    timeline := @60 {
+        startup := [33]
+        duration := [106]
+    }
+}
+
+λaction/SalvoMisery := {
+    attack := λattack/salvoMisery_SABRE_ARTS
+    animation := λanimation/sabre/SalvoMiseryArt
+    cooldown := [600]
+    manual := [+]
+    λarm_event := λevent/attack/salvoMisery_SABRE_ARTS/marked_followup_consumed
+    λtags := ["manual_cooldown"]
+    λbind := ["PvP", "art", "single", "qwerty.f", λaction/SalvoMisery]
+    λbind := ["PvE", "art", "vector", "qwerty.w", "qwerty.s", λaction/SalvoMisery]
+    timeline := @60 {
+        startup := [46]
+        duration := [62]
+        @44 : πcancel/exclude[Exclude, [λaction/SalvoMisery], λaction/cancel/SalvoMisery]
+        @61 : πaction/checkfollowup[λevent/attack/salvoMisery_SABRE_ARTS/check_followup]
+    }
+}
+
+λaction/DustKick := {
+    attack := λattack/salvoMisery_ABERRANT
+    animation := λanimation/sabre/SalvoMiseryAberrant
+    cooldown := [600]
+    λbind := ["PvP", "aberrant", "single", "qwerty.f", λaction/DustKick]
+    λbind := ["PvE", "art", "vector", "qwerty.w", "qwerty.a", λaction/DustKick]
+    λbind := ["PvE", "aberrant", "vector", "qwerty.w", "qwerty.a", λaction/DustKick]
+    timeline := @60 {
+        startup := [2]
+        duration := [119]
+    }
+}
+
+λaction/Taunt := {
+    attack := λattack/taunt
+    animation := λanimation/sabre/ItemTaunt
+    cooldown := [0]
+    queueable := [-]
+    λtags := ["taunt"]
+    λbind := ["PvP", "art", "single", "qwerty.t", λaction/Taunt]
+    λbind := ["PvP", "aberrant", "single", "qwerty.t", λaction/Taunt]
+    λbind := ["PvE", "art", "single", "qwerty.t", λaction/Taunt]
+    λbind := ["PvE", "aberrant", "single", "qwerty.t", λaction/Taunt]
+    λvariant := [λaction/Taunt/art, "art", λattack/taunt, λanimation/sabre/ItemTaunt, [27, 134], "-"]
+    λvariant := [λaction/Taunt/aberrant/1, "aberrant", λattack/taunt, λanimation/sabre/AberrantTaunt, [2, 96], "taunt"]
+    λvariant := [λaction/Taunt/aberrant/2, "aberrant", λattack/taunt, λanimation/sabre/AberrantTaunt2, [3, 103], "taunt"]
+    timeline := @60 {
+        startup := [27]
+        duration := [134]
+    }
+}
+
+λmodel/sabre/tool := {
+    provides := [λcap/model/sabre/tool]
+    λanchor := "Handle"
+    λpart := {
+        name := "Part"
+        shape := Sphere
+        size := [1, 1, 0.299999982]
+        offset := [0, 8.57191196e-06, 1.34985367]
+        rotation := [1, 0, 0, 0, 1.00000025, 5.54654718e-21, 0, 5.54654718e-21, 1.00000025]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Sphere
+        size := [1, 1, 0.0999999866]
+        offset := [0, 6.51237943e-06, -1.550049]
+        rotation := [0.707134247, -0.707079291, 0, 0.70707944, 0.707134395, 5.54654718e-21, 2.26956964e-12, 5.0349203e-13, 1.00000025]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Cylinder
+        size := [0.0999999046, 0.800000012, 0.799999952]
+        offset := [0, -2.12314942e-06, -1.24987806]
+        rotation := [0, 0, -1, 5.54654718e-21, 1.00000025, 0, 1.00000025, 5.54654718e-21, 0]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Sphere
+        size := [1.20000005, 1.4000001, 0.299999982]
+        offset := [0, 1.39611421e-05, -1.45007338]
+        rotation := [1, 0, 0, 0, 1.00000025, 5.54654718e-21, 0, 5.54654718e-21, 1.00000025]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Sphere
+        size := [1, 1, 0.299999982]
+        offset := [0, -9.58100924e-06, -1.34997577]
+        rotation := [1, 0, 0, 0, 1.00000025, 5.54654718e-21, 0, 5.54654718e-21, 1.00000025]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Handle"
+        shape := Sphere
+        size := [0.599999964, 0.600000024, 2.79999995]
+        offset := [0, 0, 0]
+        rotation := [1, 0, 0, 0, 1.00000025, 5.54654718e-21, 0, 5.54654718e-21, 1.00000025]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Cylinder
+        size := [0.0999999046, 0.800000012, 0.799999952]
+        offset := [0, 1.14134362e-06, 1.25012226]
+        rotation := [0, 0, -1, 5.54654718e-21, 1.00000025, 0, 1.00000025, 5.54654718e-21, 0]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Sphere
+        size := [0.599999964, 0.600000024, 0.799999952]
+        offset := [0, -1.35057987e-05, -1.00000012]
+        rotation := [1, 0, 0, 0, 1.00000025, 5.54654718e-21, 0, 5.54654718e-21, 1.00000025]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Cylinder
+        size := [0.199999809, 0.600000024, 0.599999964]
+        offset := [0, 9.05453942e-06, -1.09985364]
+        rotation := [0, 0, -1, 5.54654718e-21, 1.00000025, 0, 1.00000025, 5.54654718e-21, 0]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Cylinder
+        size := [0.199999809, 0.600000024, 0.599999964]
+        offset := [0, -1.00363452e-05, 1.10009784]
+        rotation := [0, 0, -1, 5.54654718e-21, 1.00000025, 0, 1.00000025, 5.54654718e-21, 0]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "SwordRange"
+        shape := Box
+        size := [1, 9, 1]
+        offset := [0, 0.373205159, -6.06514167]
+        rotation := [1, 0, 0, 0, 0.123045393, 0.992401176, 0, -0.992401176, 0.123045393]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0.600000024
+        mesh_scale := [0, 0, 0]
+    }
+    λpart := {
+        name := "Part"
+        shape := Mesh
+        size := [1.37312996, 0.392385006, 1.37312996]
+        offset := [0, -5.86117277e-06, -1.30004896]
+        rotation := [-1.00000024, 0, 0, 0, -1.19207574e-07, 1.00000037, 0, 1.00000037, -1.19210955e-07]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0
+        mesh := 1125478
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Mesh
+        size := [0.699999988, 2.80049038, 0.648718178]
+        offset := [0, -1.48975253e-05, -0.199951224]
+        rotation := [-8.10623169e-05, 8.10623169e-05, -1, -1.00000024, 8.10623339e-05, 8.10623349e-05, 8.10623339e-05, 1.00000024, 8.10623338e-05]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0
+        mesh := 9753878
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Mesh
+        size := [2.31999993, 1.15999997, 0.199999988]
+        offset := [0, -0.350009782, -0.0501715285]
+        rotation := [-4.76837158e-05, 2.08243728e-06, 1, 0.0872024489, 0.996190852, 2.08243777e-06, -0.996190911, 0.0872024489, -4.76837278e-05]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0
+        mesh := 3270017
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Star"
+        shape := Mesh
+        size := [1.50007343, 0.0958907977, 1.500072]
+        offset := [0, 1.95470065e-07, 1.23742696]
+        rotation := [-0.707060337, 1.33812428e-05, -0.707153201, -0.707153351, -3.23057209e-05, 0.707060488, -1.33812478e-05, 1.00000025, 3.23057242e-05]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0
+        mesh := 11376946
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Part"
+        shape := Mesh
+        size := [0.949913979, 0.92612803, 0.935479999]
+        offset := [0, -9.79505935e-06, -0.950195419]
+        rotation := [1, 0, 0, 0, -1.19207574e-07, -1.00000037, 0, 1.00000037, -1.19207574e-07]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0
+        mesh := 1031410
+        mesh_scale := [1, 1, 1]
+    }
+    λpart := {
+        name := "Bigsword"
+        shape := Mesh
+        size := [1.25175595, 1.09393001, 11.71492]
+        offset := [0, 0.300006388, -4.24999999]
+        rotation := [-4.76837158e-05, 1, -2.08243728e-06, 0.996190911, 4.76837278e-05, 0.0872024489, 0.0872024489, 2.08243777e-06, -0.996190911]
+        color := [128, 187, 219]
+        transparency := 0
+        reflectance := 0
+        mesh := 11442510
+        mesh_scale := [1, 1, 1]
+    }
+}
+
+λslot/hand/right := {
+    provides := [λcap/slot/hand]
+}
+
+λinstance/sabre/tool := {
+    provides := [λcap/inventory/item/sabre]
+    λclass := λclass/sabre
+    λconfig/source/instance := "instance/sabre/tool"
+    λslot := [λslot/hand/right, λmodel/sabre/tool]
+}
+
+λclass/sabre := {
+    |- [λcap/action]
+    |- [λcap/effect]
+    provides := [λcap/class/sabre]
+    λreference/config := λconfig/sabre/source
+    λreference/state_machine := λstate_machine/sabre/action
+    λstate_machine := λstate_machine/sabre/action
+    λeffects := [λeffect/sabre/sabredawn/groundcracks, λeffect/sabre/sabredawn/wind_orbs, λeffect/sabre/sabredawn/wind_trails, λeffect/sabre/sabredawn/slash, λeffect/sabre/sabredawn/hitbox]
+    λactions := [λaction/Dreaming, λaction/BlueHour, λaction/LastDawn, λaction/WaistSlash, λaction/Decimation, λaction/UpperSlash, λaction/Bringer, λaction/ForwardStab, λaction/Starlight, λaction/Teatime, λaction/Mixture, λaction/Stir, λaction/SalvoMisery, λaction/DustKick, λaction/Taunt]
+}
+
+λstate_machine/sabre/inventory := {
+    λinitial := λstate/Empty
+    λstate/Empty := { λkind := "Traversal" }
+    λstate/Stowed := { λkind := "Traversal" }
+    λstate/Equipped := { λkind := "Traversal" }
+    λstate/Faulted := { λkind := "Traversal" λtimeout := 1 }
+    λstate/Recovering := { λkind := "Traversal" λtimeout := 1 }
+    λtransition := [λinventory/store, λstate/Empty, λstate/Stowed, 100]
+    λtransition := [λinventory/store, λstate/Stowed, λstate/Stowed, 90]
+    λtransition := [λinventory/equip, λstate/Stowed, λstate/Equipped, 100]
+    λtransition := [λinventory/unequip, λstate/Equipped, λstate/Stowed, 100]
+    λtransition := [λinventory/remove, λstate/Stowed, λstate/Empty, 100]
+    λtransition := [λinventory/remove, λstate/Equipped, λstate/Empty, 90]
+    λtransition := [λinventory/recover, λstate/Faulted, λstate/Recovering, 100]
+    λtransition := [λevent/timeout, λstate/Faulted, λstate/Recovering, 90]
+    λtransition := [λevent/timeout, λstate/Recovering, λstate/Stowed, 90]
+    λtransition := [λevent/fault, λstate/Empty, λstate/Faulted, 1000]
+    λtransition := [λevent/fault, λstate/Stowed, λstate/Faulted, 1000]
+    λtransition := [λevent/fault, λstate/Equipped, λstate/Faulted, 1000]
+}
+
+λinventory/sabre/hands := {
+    |- [λcap/inventory]
+    λstate_machine := λstate_machine/sabre/inventory
+    λslot := [λslot/hand/right, λcap/inventory/item/sabre, λinstance/sabre/tool, λstate/Stowed, [λinstance/sabre/tool]]
+}
+
+// text: a local/system channel. This is a generic message substrate, not a
+// chat engine kind. A consumer can display messages and interpret commands.
+λchannel/sabre/system := {
+    provides := [λcap/text]
+    λcapacity := 64
+    λmax_text_bytes := 256
+    λcommand := [λcommand/sabre/help, [λhelp, λ/h], λevent/text/help]
+}

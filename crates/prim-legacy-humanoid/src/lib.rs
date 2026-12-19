@@ -23,7 +23,7 @@ pub mod legacy_animation_data;
 use prim_chunk::{BoxChunk, Chunk};
 use prim_core::{ComponentStore, Entity, RelationId, Tick};
 use prim_math::{Frame, Pose, Quat, Vec3};
-use prim_physics::{AxisConstraint, AxisDrive, Constraint, ConstraintAxis};
+use prim_physics::{AxisConstraint, AxisDrive, Constraint, ConstraintAxis, DriveReaction};
 use prim_property::{
     apply_animation, AnimatedValue, ApplicationReport, PropertyBindings, PropertyError,
     PropertySink, PropertySources, PropertyWorld, ValueKey,
@@ -225,6 +225,51 @@ enum LegacyAnimationKind {
     Fall,
 }
 
+/// The exact source clips represented by the deprecated R6 fixture.
+///
+/// This is a viewer-facing projection of the fixture's private motion table. It
+/// does not add a character system: it only names the three derived
+/// `KeyframeSequence` assets and lets a definition viewer select and scrub
+/// them through the same property pipeline play-classic already uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LegacyAnimation {
+    Walk,
+    Jump,
+    Fall,
+}
+
+impl LegacyAnimation {
+    /// All represented clips, in source order. There is no fourth hidden clip;
+    /// rest is the walk channel at zero weight, not an invented asset.
+    pub const ALL: [Self; 3] = [Self::Walk, Self::Jump, Self::Fall];
+
+    pub fn asset_id(self) -> u64 {
+        match self {
+            Self::Walk => WALK_ANIMATION_ASSET_ID,
+            Self::Jump => JUMP_ANIMATION_ASSET_ID,
+            Self::Fall => FALL_ANIMATION_ASSET_ID,
+        }
+    }
+
+    /// Duration of the exact derived pose table, in simulation microseconds.
+    pub fn duration_micros(self) -> u64 {
+        let frames = match self {
+            Self::Walk => WALK_POSES,
+            Self::Jump => JUMP_POSES,
+            Self::Fall => FALL_POSES,
+        };
+        frames.last().map(|frame| frame.time_micros).unwrap_or(0)
+    }
+
+    fn kind(self) -> LegacyAnimationKind {
+        match self {
+            Self::Walk => LegacyAnimationKind::Walk,
+            Self::Jump => LegacyAnimationKind::Jump,
+            Self::Fall => LegacyAnimationKind::Fall,
+        }
+    }
+}
+
 /// Source-timed state for the deprecated R6 fixture. No game code reads this;
 /// it only records which exact animation asset and generic servo are active.
 #[derive(Clone, Debug, PartialEq)]
@@ -240,6 +285,10 @@ struct LegacyMotion {
     /// clips instead of snapping through the rest pose.
     previous_animation: Option<LegacyAnimationKind>,
     previous_animation_time: u64,
+    /// Viewer-only sampling mode. When true, Walk reads `animation_time`
+    /// directly instead of deriving a phase from the simulation tick. This is
+    /// never set by the source state table.
+    preview: bool,
     /// `HumanoidState::preStepFloor()` keeps the previous floor part as
     /// hysteresis for the next ray cast.
     had_floor: bool,
@@ -256,6 +305,7 @@ impl Default for LegacyMotion {
             transition_total: 0.0,
             previous_animation: None,
             previous_animation_time: 0,
+            preview: false,
             had_floor: false,
         }
     }
@@ -292,11 +342,19 @@ fn rest_drive() -> AxisDrive {
     // The old gentle sine could be followed with 400 units of motor authority;
     // the source pose needs enough torque to close the joint in one 60 Hz step
     // without pulling the authored anchors apart.
+    //
+    // Motor6D-style joint animation sets a local frame on a child. It does not
+    // push its parent around: locomotion owns the assembly's orientation. Using
+    // a balanced reaction here made asymmetric left/right keyframes slowly
+    // twist the root. The child is still a normal colliding body; contacts on
+    // it are solved after the motor impulse.
     AxisDrive {
         target: 0.0,
         stiffness: 12_000.0,
         damping: 200.0,
         max_force: 12_000.0,
+        max_speed: 20.0,
+        reaction: DriveReaction::SourceKinematic,
     }
 }
 
@@ -365,6 +423,7 @@ impl LegacyHumanoid {
             body_index: root_body_index,
             anchored: false,
             simulated: true,
+            surfaces: [0; 6],
             anchors: AnchorSet::new(),
         });
 
@@ -391,6 +450,7 @@ impl LegacyHumanoid {
                 body_index,
                 anchored: false,
                 simulated: true,
+                surfaces: [0; 6],
                 anchors: AnchorSet::new(),
             });
             (LegacyPart { name, entity, body_index, shape: chunk, color, source_mesh_asset, source_texture_asset, rendered: true }, entity)
@@ -605,22 +665,17 @@ impl LegacyHumanoid {
 
                 // A contact on the visible torso changes the *whole* Roblox
                 // assembly's horizontal velocity; the generic solver only
-                // changes the colliding body's. Fold the mass-weighted branch
-                // XZ velocity into the hidden root so a wall actually stops the
+                // changes the colliding body's. Copy the torso's solved XZ
+                // velocity back to the hidden root so a wall actually stops the
                 // character instead of leaving the root driving back into it.
+                // Do not fold limb velocities into this: internal animation
+                // motion must not translate the assembly.
                 // Y stays with the source ground servo: copying a wall-top
                 // contact's upward impulse into the root was the "shoot up"
                 // bug, and copying contact spin was the floppy-spin bug.
-                let mut horizontal = Vec3::ZERO;
-                let mut mass = 0.0_f32;
-                for index in self.body_indices() {
-                    let velocity = bodies[index].motion.linear_velocity;
-                    horizontal.x += velocity.x * bodies[index].mass.mass;
-                    horizontal.z += velocity.z * bodies[index].mass.mass;
-                    mass += bodies[index].mass.mass;
-                }
-                bodies[source].motion.linear_velocity.x = horizontal.x / mass.max(1.0e-6);
-                bodies[source].motion.linear_velocity.z = horizontal.z / mass.max(1.0e-6);
+                let torso_velocity = bodies[target].motion.linear_velocity;
+                bodies[source].motion.linear_velocity.x = torso_velocity.x;
+                bodies[source].motion.linear_velocity.z = torso_velocity.z;
             }
         }
 
@@ -918,6 +973,7 @@ impl LegacyHumanoid {
     pub fn begin_jump(&mut self) {
         self.motion.state = LegacyMotionState::Jumping;
         self.motion.state_time = 0.0;
+        self.motion.preview = false;
         self.motion.set_animation(LegacyAnimationKind::Jump, JUMP_TRANSITION_SECONDS);
         // `set_animation` returns early if Jump is already active. A fresh jump
         // command must restart the exact clip from its first keyframe while the
@@ -951,11 +1007,33 @@ impl LegacyHumanoid {
         }
     }
 
+    /// Select one exact clip at an arbitrary sample time for definition
+    /// viewing. This bypasses the source motion state table on purpose: a
+    /// viewer scrubs authored data, it does not simulate a falling humanoid.
+    /// The next `apply_motion` still writes only axis-drive targets.
+    pub fn preview_animation(&mut self, animation: LegacyAnimation, time_micros: u64) {
+        self.motion.state = LegacyMotionState::Running;
+        self.motion.state_time = 0.0;
+        self.motion.preview = true;
+        self.motion.animation = animation.kind();
+        self.motion.animation_time = time_micros;
+        self.motion.transition_left = 0.0;
+        self.motion.transition_total = 0.0;
+        self.motion.previous_animation = None;
+        self.motion.previous_animation_time = 0;
+    }
+
+    /// Current sample time of the selected clip, in simulation microseconds.
+    pub fn preview_time_micros(&self) -> u64 {
+        self.motion.animation_time
+    }
+
     /// Advance source-timed motion state. Timers and events mirror the 2016
     /// state table: Jumping runs for 0.5s, FreeFall lasts until a floor ray,
     /// Landed lasts 0.05s, and the Lua animation switches to fall at 0.3s.
     pub fn step_motion(&mut self, dt: f32, floor_hit: bool) {
         let dt = dt.max(0.0);
+        self.motion.preview = false;
         let dt_micros = (dt * 1_000_000.0).round().max(0.0) as u64;
         self.motion.had_floor = floor_hit;
         self.motion.state_time += dt;
@@ -1025,7 +1103,18 @@ impl LegacyHumanoid {
         values: &mut HashMap<ValueKey, AnimatedValue>,
     ) -> Result<ApplicationReport, PropertyError> {
         let (clip, time, weight, previous) = match self.motion.animation {
-            LegacyAnimationKind::Walk => return self.apply_walk(tick, tick_rate, speed, bodies, relations, values),
+            LegacyAnimationKind::Walk => {
+                if self.motion.preview {
+                    return self.apply_walk_at(
+                        AnimTime(self.motion.animation_time),
+                        speed,
+                        bodies,
+                        relations,
+                        values,
+                    );
+                }
+                return self.apply_walk(tick, tick_rate, speed, bodies, relations, values);
+            }
             LegacyAnimationKind::Jump | LegacyAnimationKind::Fall => {
                 let clip = if self.motion.animation == LegacyAnimationKind::Jump {
                     &self.jump_clip
@@ -1094,6 +1183,29 @@ impl LegacyHumanoid {
         )
     }
 
+    /// Sample the exact walk cycle at an explicit time. Definition viewers use
+    /// this through `preview_animation`; gameplay never calls it directly.
+    fn apply_walk_at(
+        &self,
+        time: AnimTime,
+        speed: f32,
+        bodies: &mut ComponentStore<Body>,
+        relations: &mut AnimatedRelations<'_>,
+        values: &mut HashMap<ValueKey, AnimatedValue>,
+    ) -> Result<ApplicationReport, PropertyError> {
+        let mut layer = AnimationLayer::new(self.clip.clone(), BlendMode::Override);
+        layer.weight = speed.clamp(0.0, 1.0);
+        layer.time = time;
+        apply_animation(
+            &self.base,
+            &[layer],
+            &self.bindings,
+            &self.sources,
+            &mut PropertyWorld { bodies, constraints: relations, values },
+            time,
+        )
+    }
+
     /// Drive the exact source walk cycle from the shared tick. `speed` is a
     /// 0..1 fraction of the legacy walk speed; zero returns all limbs to their
     /// retained rest. The clip is an override because source Pose CFrames are
@@ -1109,18 +1221,7 @@ impl LegacyHumanoid {
     ) -> Result<ApplicationReport, PropertyError> {
         let rate = tick_rate.max(1) as u64;
         let phase = tick.0.saturating_mul(1_000_000) / rate % WALK_PERIOD_MICROS;
-        let time = AnimTime(phase);
-        let mut layer = AnimationLayer::new(self.clip.clone(), BlendMode::Override);
-        layer.weight = speed.clamp(0.0, 1.0);
-        layer.time = time;
-        apply_animation(
-            &self.base,
-            &[layer],
-            &self.bindings,
-            &self.sources,
-            &mut PropertyWorld { bodies, constraints: relations, values },
-            time,
-        )
+        self.apply_walk_at(AnimTime(phase), speed, bodies, relations, values)
     }
 }
 
@@ -1269,6 +1370,53 @@ mod tests {
                 relative.y.abs() < 1.0e-3 && relative.z.abs() < 1.0e-3,
                 "{} kept a locked angular rate: {relative:?}",
                 attachment.name,
+            );
+        }
+    }
+
+    #[test]
+    fn walk_animation_does_not_twist_the_root_assembly() {
+        let mut scene = empty_scene();
+        let rig = LegacyHumanoid::spawn(
+            &mut scene,
+            Pose::from_quat(Vec3::Y * 5.0, Quat::IDENTITY),
+        );
+        let mut bindings = scene.constraint_bindings();
+        let mut bodies = std::mem::take(&mut scene.bodies);
+        let world_index = bodies.len();
+        let mut world = Body::immovable(Chunk::Box(BoxChunk::cube(1.0))).unwrap();
+        world.collision.solve_contacts = false;
+        world.collision.queryable = false;
+        world.collision.report_overlaps = false;
+        bodies.push(world);
+        let upright = ConstraintBinding {
+            body_a: rig.root_body_index,
+            body_b: world_index,
+            constraint: Constraint::free(Pose::IDENTITY, Pose::IDENTITY)
+                .with_axis(ConstraintAxis::AngularX, AxisConstraint::Locked)
+                .with_axis(ConstraintAxis::AngularZ, AxisConstraint::Locked),
+        };
+        let mut values = HashMap::new();
+
+        for tick in 0..120 {
+            bindings.push(upright);
+            rig.apply_walk(
+                Tick(tick),
+                60,
+                1.0,
+                &mut ComponentStore::new(),
+                &mut AnimatedRelations(&mut scene.relations),
+                &mut values,
+            )
+            .unwrap();
+            step_world(&mut bodies, &bindings, 1.0 / 60.0, Vec3::new(0.0, -196.2, 0.0), 8);
+            bindings.pop();
+            rig.stabilize_assembly(&mut bodies);
+
+            let angular = bodies[rig.root_body_index].motion.angular_velocity;
+            assert!(
+                angular.length() < 1.0e-3,
+                "walk motor twisted the root at tick {tick}: {angular:?}"
             );
         }
     }
@@ -1549,6 +1697,48 @@ mod tests {
     }
 
     #[test]
+    fn preview_walk_scrubs_exact_keyframes_without_the_source_state_table() {
+        let mut scene = empty_scene();
+        let mut rig = LegacyHumanoid::spawn(&mut scene, Pose::IDENTITY);
+        let left_hip = rig.joints[0].clone();
+        let right_hip = rig.joints[1].clone();
+        let mut values = HashMap::new();
+
+        rig.preview_animation(LegacyAnimation::Walk, 0);
+        rig.apply_motion(
+            Tick(0),
+            60,
+            1.0,
+            &mut ComponentStore::new(),
+            &mut AnimatedRelations(&mut scene.relations),
+            &mut values,
+        )
+        .unwrap();
+        let start_left = hip_target(&scene, &left_hip);
+        let start_right = hip_target(&scene, &right_hip);
+        assert!((start_left + 1.037283).abs() < 1.0e-4);
+        assert!((start_right - 0.7901761).abs() < 1.0e-4);
+
+        // An unrelated tick must not move a previewed walk sample. Frame 12 of
+        // the exact walk asset is the opposite end of the stride.
+        rig.preview_animation(LegacyAnimation::Walk, 380_952);
+        rig.apply_motion(
+            Tick(999),
+            60,
+            1.0,
+            &mut ComponentStore::new(),
+            &mut AnimatedRelations(&mut scene.relations),
+            &mut values,
+        )
+        .unwrap();
+        let mid_left = hip_target(&scene, &left_hip);
+        assert!((mid_left - 0.7798155).abs() < 1.0e-4, "mid left hip {mid_left}");
+        assert!((hip_target(&scene, &right_hip) + 1.28973).abs() < 1.0e-4);
+        assert!((hip_target(&scene, &left_hip) - start_left).abs() > 0.2);
+        assert_eq!(rig.motion_state(), LegacyMotionState::Running);
+    }
+
+    #[test]
     fn exact_animation_ids_and_source_timing_are_retained() {
         assert_eq!(WALK_ANIMATION_ASSET_ID, 180426354);
         assert_eq!(JUMP_ANIMATION_ASSET_ID, 125750702);
@@ -1572,6 +1762,24 @@ mod tests {
         rig.step_motion(0.3, false);
         assert_eq!(rig.active_animation_asset_id(), Some(FALL_ANIMATION_ASSET_ID));
         assert_eq!(rig.motion_state(), LegacyMotionState::FreeFall);
+
+        let mut scene = empty_scene();
+        let mut rig = LegacyHumanoid::spawn(&mut scene, Pose::IDENTITY);
+        for animation in LegacyAnimation::ALL {
+            let expected_asset = match animation {
+                LegacyAnimation::Walk => WALK_ANIMATION_ASSET_ID,
+                LegacyAnimation::Jump => JUMP_ANIMATION_ASSET_ID,
+                LegacyAnimation::Fall => FALL_ANIMATION_ASSET_ID,
+            };
+            assert_eq!(animation.asset_id(), expected_asset);
+            assert!(animation.duration_micros() > 0);
+            rig.preview_animation(animation, animation.duration_micros() / 2);
+            assert_eq!(rig.active_animation_asset_id(), Some(animation.asset_id()));
+            assert_eq!(rig.preview_time_micros(), animation.duration_micros() / 2);
+        }
+        assert!(rig.motion.preview);
+        rig.step_motion(1.0 / 60.0, true);
+        assert!(!rig.motion.preview);
     }
 
     #[test]

@@ -47,6 +47,8 @@ pub enum Action {
     ToggleFreecam,
     Jump,
     Reset,
+    TextEntry,
+    TextCommand,
 }
 
 /// `(action, QWERTY physical key, invariant fallback key)`.
@@ -70,6 +72,34 @@ const BINDINGS: &[(Action, &str, KeyCode)] = &[
     (Action::ToggleFreecam, "v", KeyCode::V),
     (Action::Jump, "space", KeyCode::Space),
     (Action::Reset, "r", KeyCode::R),
+    (Action::TextEntry, "y", KeyCode::Y),
+    (Action::TextCommand, "slash", KeyCode::Slash),
+];
+
+/// Extra physical keys observed for library/runtime bindings. These do not map
+/// to harness actions; they are emitted as raw physical-key events so a loaded
+/// library can bind them (e.g. Sabre combat keys).
+const EXTRA_LIBRARY_KEYS: &[(&str, KeyCode)] = &[
+    ("z", KeyCode::Z),
+    ("x", KeyCode::X),
+    ("c", KeyCode::C),
+    ("f", KeyCode::F),
+    ("g", KeyCode::G),
+    ("q", KeyCode::Q),
+    ("e", KeyCode::E),
+    ("control.left", KeyCode::LeftControl),
+    // Generic inventory slot selection (physical digits). The harness maps
+    // these to loaded slot order; no game-kind/Sabre IDs.
+    ("1", KeyCode::Key1),
+    ("2", KeyCode::Key2),
+    ("3", KeyCode::Key3),
+    ("4", KeyCode::Key4),
+    ("5", KeyCode::Key5),
+    ("6", KeyCode::Key6),
+    ("7", KeyCode::Key7),
+    ("8", KeyCode::Key8),
+    ("9", KeyCode::Key9),
+    ("0", KeyCode::Key0),
 ];
 
 fn physical_id(name: &str) -> PhysicalKeyId {
@@ -92,6 +122,8 @@ fn action_id(action: Action) -> ActionId {
         Action::ToggleFreecam => "view.toggle_freecam",
         Action::Jump => "humanoid.jump",
         Action::Reset => "humanoid.reset",
+        Action::TextEntry => "ui.text_entry",
+        Action::TextCommand => "ui.text_command",
     };
     ActionId::new(name).expect("action name is not empty")
 }
@@ -109,6 +141,27 @@ fn x11_keycode(physical: &str) -> Option<u8> {
         "o" => 32,
         "v" => 55,
         "r" => 27,
+        "t" => 28,
+        "y" => 29,
+        "z" => 52,
+        "x" => 53,
+        "c" => 54,
+        "f" => 41,
+        "g" => 42,
+        "q" => 24,
+        "e" => 26,
+        "1" => 10,
+        "2" => 11,
+        "3" => 12,
+        "4" => 13,
+        "5" => 14,
+        "6" => 15,
+        "7" => 16,
+        "8" => 17,
+        "9" => 18,
+        "0" => 19,
+        "control.left" => 37,
+        "slash" => 61,
         "space" => 65,
         "shift.left" => 50,
         "shift.right" => 62,
@@ -132,6 +185,17 @@ const LETTER_KEYS: [KeyCode; 26] = [
 fn keycode_from_keysym(keysym: u64) -> Option<KeyCode> {
     match keysym {
         0x20 => Some(KeyCode::Space),
+        0x2f => Some(KeyCode::Slash),
+        0x30 => Some(KeyCode::Key0),
+        0x31 => Some(KeyCode::Key1),
+        0x32 => Some(KeyCode::Key2),
+        0x33 => Some(KeyCode::Key3),
+        0x34 => Some(KeyCode::Key4),
+        0x35 => Some(KeyCode::Key5),
+        0x36 => Some(KeyCode::Key6),
+        0x37 => Some(KeyCode::Key7),
+        0x38 => Some(KeyCode::Key8),
+        0x39 => Some(KeyCode::Key9),
         0xff51 => Some(KeyCode::Left),
         0xff53 => Some(KeyCode::Right),
         0xff55 => Some(KeyCode::PageUp),
@@ -204,6 +268,8 @@ pub struct LayoutInput {
     x11: Option<X11Keyboard>,
     down: BTreeSet<ActionId>,
     previous: BTreeSet<ActionId>,
+    events: Vec<KeyboardEvent>,
+    suspended: bool,
 }
 
 impl LayoutInput {
@@ -217,6 +283,8 @@ impl LayoutInput {
             x11: X11Keyboard::open(),
             down: BTreeSet::new(),
             previous: BTreeSet::new(),
+            events: Vec::new(),
+            suspended: false,
         }
     }
 
@@ -229,27 +297,65 @@ impl LayoutInput {
 
     pub fn update(&mut self) {
         self.previous = std::mem::take(&mut self.down);
+        self.events.clear();
         for (action, physical, fallback) in BINDINGS {
             let id = physical_id(physical);
             let key = self.macroquad_key(physical, *fallback);
             let is_down = is_key_down(key);
-            self.bindings.observe(KeyboardEvent {
+            let event = KeyboardEvent {
                 physical: id,
                 label: KeyLabel::Named(format!("QWERTY {physical}")),
                 state: if is_down { KeyState::Pressed } else { KeyState::Released },
                 repeat: false,
-            });
+            };
+            self.events.push(event.clone());
+            self.bindings.observe(event);
             if is_down {
                 self.down.insert(action_id(*action));
             }
         }
+        for (physical, fallback) in EXTRA_LIBRARY_KEYS {
+            let id = physical_id(physical);
+            let key = self.macroquad_key(physical, *fallback);
+            let is_down = is_key_down(key);
+            let event = KeyboardEvent {
+                physical: id,
+                label: KeyLabel::Named(format!("QWERTY {physical}")),
+                state: if is_down { KeyState::Pressed } else { KeyState::Released },
+                repeat: false,
+            };
+            self.events.push(event.clone());
+            self.bindings.observe(event);
+        }
+    }
+
+    /// Route keyboard input to the text view instead of the world. The raw
+    /// stream is still tracked internally, so releasing a key while typing is
+    /// not mistaken for a new press when the view closes.
+    #[cfg(feature = "library-runtime")]
+    pub fn set_suspended(&mut self, suspended: bool) {
+        self.suspended = suspended;
+    }
+
+    /// Physical-key events from this frame, for opt-in consumers that need the
+    /// raw stream instead of the harness's named actions.
+    #[cfg(feature = "library-runtime")]
+    pub fn events(&self) -> &[KeyboardEvent] {
+        if self.suspended {
+            &[]
+        } else {
+            &self.events
+        }
     }
 
     pub fn down(&self, action: Action) -> bool {
-        self.down.contains(&action_id(action))
+        !self.suspended && self.down.contains(&action_id(action))
     }
 
     pub fn pressed(&self, action: Action) -> bool {
+        if self.suspended {
+            return false;
+        }
         let id = action_id(action);
         self.down.contains(&id) && !self.previous.contains(&id)
     }
@@ -290,10 +396,25 @@ mod tests {
     }
 
     #[test]
+    fn text_openers_use_physical_positions() {
+        let physical_for = |action| {
+            BINDINGS
+                .iter()
+                .find(|(bound, _, _)| *bound == action)
+                .map(|(_, physical, _)| *physical)
+        };
+        assert_eq!(physical_for(Action::TextEntry), Some("y"));
+        assert_eq!(physical_for(Action::TextCommand), Some("slash"));
+        assert_eq!(x11_keycode("y"), Some(29));
+        assert_eq!(x11_keycode("slash"), Some(61));
+    }
+
+    #[test]
     fn keysyms_map_to_macroquad_keys() {
         assert_eq!(keycode_from_keysym(0x70), Some(KeyCode::P));
         assert_eq!(keycode_from_keysym(0x72), Some(KeyCode::R));
         assert_eq!(keycode_from_keysym(0x20), Some(KeyCode::Space));
+        assert_eq!(keycode_from_keysym(0x2f), Some(KeyCode::Slash));
         assert_eq!(keycode_from_keysym(0xffff), None);
     }
 }

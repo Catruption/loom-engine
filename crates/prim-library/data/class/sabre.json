@@ -1,0 +1,2250 @@
+{
+  "capabilities": [
+    "cap/action",
+    "cap/effect",
+    "cap/inventory",
+    "cap/inventory/item/sabre",
+    "cap/slot/hand"
+  ],
+  "entries": [
+    {
+      "id": "config/sabre/source",
+      "kind": "Config",
+      "config_defaults": {
+        "source/class_id": {
+          "Text": "sabre"
+        },
+        "source/classconfig": {
+          "Text": "classconfig"
+        },
+        "source/runtime": {
+          "Text": "serverruntime"
+        },
+        "source/assets": {
+          "Text": "assets"
+        },
+        "source/animation_registry": {
+          "Text": "registry"
+        },
+        "source/rate_expression": {
+          "Text": "1/60"
+        },
+        "source/runtime.hitbox_scale_mult": {
+          "F64": 1.0
+        },
+        "source/runtime.knockback_mult": {
+          "F64": 0.6
+        },
+        "source/runtime.damage_mult": {
+          "F64": 1.0
+        },
+        "source/runtime.default_walk_speed": {
+          "F64": 16.0
+        },
+        "source/runtime.combat_mode": {
+          "Text": "PvP"
+        },
+        "source/runtime.force_sabre_ownership": {
+          "Bool": false
+        },
+        "source/runtime.no_cooldown_expression": {
+          "Text": "RunService:IsStudio()"
+        },
+        "source/runtime.force_ugc": {
+          "Bool": false
+        },
+        "source/runtime.palette_swap_cooldown": {
+          "F64": 0.15
+        },
+        "source/runtime.animation_speed.pvp": {
+          "F64": 1.0
+        },
+        "source/runtime.animation_speed.pve": {
+          "F64": 1.5
+        },
+        "source/runtime.attack_direction.flatten_y": {
+          "Bool": true
+        },
+        "source/runtime.attack_direction.min_flat_magnitude": {
+          "F64": 0.1
+        },
+        "source/runtime.attack_direction.fallback_x": {
+          "F64": 0.0
+        },
+        "source/runtime.attack_direction.fallback_y": {
+          "F64": 0.0
+        },
+        "source/runtime.attack_direction.fallback_z": {
+          "F64": 1.0
+        },
+        "source/runtime.raycast.filter_type": {
+          "Text": "Exclude"
+        },
+        "source/runtime.raycast.respect_can_collide": {
+          "Bool": true
+        },
+        "source/runtime.audio.slash.0": {
+          "I64": 17772894570
+        },
+        "source/runtime.audio.slash.1": {
+          "I64": 4766120930
+        },
+        "source/runtime.audio.slash.2": {
+          "I64": 4766121030
+        },
+        "source/runtime.audio.slash.3": {
+          "I64": 4766121138
+        },
+        "mode.default": {
+          "Text": "PvP"
+        },
+        "form.default": {
+          "Text": "art"
+        },
+        "forms.0": {
+          "Text": "art"
+        },
+        "forms.1": {
+          "Text": "aberrant"
+        },
+        "queue_window": {
+          "F64": 1.0
+        },
+        "modes.PvP.queue_window": {
+          "F64": 0.3
+        },
+        "modes.PvE.queue_window": {
+          "F64": 0.5
+        },
+        "modes.PvE.vectorInput.enabled": {
+          "Bool": true
+        },
+        "modes.PvE.vectorInput.reset_timeout": {
+          "F64": 0.6
+        },
+        "modes.PvE.vectorInput.active_flash_time": {
+          "F64": 0.3
+        },
+        "modes.PvE.vectorInput.radius": {
+          "F64": 90.0
+        },
+        "modes.PvE.vectorInput.dot_size": {
+          "F64": 22.0
+        },
+        "modes.PvE.vectorInput.line_thickness": {
+          "F64": 15.0
+        },
+        "modes.PvE.vectorInput.chevron_arm_length": {
+          "F64": 20.0
+        },
+        "modes.PvE.vectorInput.chevron_thickness": {
+          "F64": 6.0
+        },
+        "modes.PvE.vectorInput.chevron_vertex_distance": {
+          "F64": 18.0
+        },
+        "modes.PvE.vectorInput.line_end_distance": {
+          "F64": 15.0
+        },
+        "modes.PvE.vectorInput.arc_segments": {
+          "I64": 10
+        },
+        "modes.PvE.vectorInput.arc_bow_factor": {
+          "F64": 1.35
+        },
+        "vector.enabled": {
+          "Bool": true
+        },
+        "vector.update_rate": {
+          "F64": 0.04
+        },
+        "vector.flatten_y": {
+          "Bool": true
+        },
+        "vector.min_magnitude": {
+          "F64": 0.99
+        },
+        "vector.max_magnitude": {
+          "F64": 1.01
+        },
+        "input.mouse.primary": {
+          "Text": "mouse.M1"
+        },
+        "input.chord.modifier": {
+          "Text": "mouse.M1"
+        },
+        "input.keyboard.forward": {
+          "Text": "qwerty.w"
+        },
+        "input.keyboard.back": {
+          "Text": "qwerty.s"
+        },
+        "input.keyboard.left": {
+          "Text": "qwerty.a"
+        },
+        "input.keyboard.right": {
+          "Text": "qwerty.d"
+        },
+        "actions.palette.forward": {
+          "Text": "qwerty.h"
+        },
+        "actions.palette.backward": {
+          "Text": "qwerty.n"
+        },
+        "actions.unequip": {
+          "Text": "qwerty.u"
+        },
+        "actions.toggle_combat_mode.key": {
+          "Text": "qwerty.p"
+        },
+        "actions.toggle_combat_mode.modifier": {
+          "Text": "qwerty.y"
+        },
+        "actions.toggle_form": {
+          "Text": "qwerty.leftcontrol"
+        }
+      }
+    },
+    {
+      "id": "state_machine/sabre/action",
+      "kind": "StateMachine",
+      "state_machine_def": {
+        "id": "state_machine/sabre/action",
+        "initial": "Idle",
+        "states": {
+          "Idle": {
+            "id": "Idle",
+            "kind": "Traversal"
+          },
+          "Startup": {
+            "id": "Startup",
+            "kind": "Traversal",
+            "timeout_ticks": 120,
+            "profile": {
+              "input.auto_rotate": {
+                "Bool": false
+              },
+              "movement.forced": {
+                "Bool": true
+              }
+            }
+          },
+          "Active": {
+            "id": "Active",
+            "kind": "Traversal",
+            "timeout_ticks": 300,
+            "cleanup_effects": [
+              "effect/sabre/sabredawn/groundcracks",
+              "effect/sabre/sabredawn/wind_orbs",
+              "effect/sabre/sabredawn/wind_trails",
+              "effect/sabre/sabredawn/slash",
+              "effect/sabre/sabredawn/hitbox"
+            ],
+            "profile": {
+              "input.auto_rotate": {
+                "Bool": false
+              },
+              "movement.forced": {
+                "Bool": true
+              }
+            }
+          },
+          "Recovery": {
+            "id": "Recovery",
+            "kind": "Traversal",
+            "timeout_ticks": 1,
+            "cleanup_effects": [
+              "effect/sabre/sabredawn/groundcracks",
+              "effect/sabre/sabredawn/wind_orbs",
+              "effect/sabre/sabredawn/wind_trails",
+              "effect/sabre/sabredawn/slash",
+              "effect/sabre/sabredawn/hitbox"
+            ],
+            "profile": {
+              "input.auto_rotate": {
+                "Bool": false
+              },
+              "movement.forced": {
+                "Bool": true
+              }
+            }
+          },
+          "Faulted": {
+            "id": "Faulted",
+            "kind": "Traversal",
+            "timeout_ticks": 1,
+            "cleanup_effects": [
+              "effect/sabre/sabredawn/groundcracks",
+              "effect/sabre/sabredawn/wind_orbs",
+              "effect/sabre/sabredawn/wind_trails",
+              "effect/sabre/sabredawn/slash",
+              "effect/sabre/sabredawn/hitbox"
+            ]
+          }
+        },
+        "transitions": [
+          {
+            "event": "action/launch",
+            "from": "Idle",
+            "to": "Startup",
+            "priority": 100
+          },
+          {
+            "event": "action/startup_finished",
+            "from": "Startup",
+            "to": "Active",
+            "priority": 100
+          },
+          {
+            "event": "event/timeout",
+            "from": "Startup",
+            "to": "Active",
+            "priority": 90
+          },
+          {
+            "event": "action/timeline_finished",
+            "from": "Active",
+            "to": "Recovery",
+            "priority": 100
+          },
+          {
+            "event": "event/timeout",
+            "from": "Active",
+            "to": "Recovery",
+            "priority": 90
+          },
+          {
+            "event": "action/recovery_finished",
+            "from": "Recovery",
+            "to": "Idle",
+            "priority": 100
+          },
+          {
+            "event": "event/timeout",
+            "from": "Recovery",
+            "to": "Idle",
+            "priority": 90
+          },
+          {
+            "event": "action/interrupt",
+            "from": "Startup",
+            "to": "Idle",
+            "priority": 200
+          },
+          {
+            "event": "action/interrupt",
+            "from": "Active",
+            "to": "Idle",
+            "priority": 200
+          },
+          {
+            "event": "action/interrupt",
+            "from": "Recovery",
+            "to": "Idle",
+            "priority": 200
+          },
+          {
+            "event": "event/fault",
+            "from": "Idle",
+            "to": "Faulted",
+            "priority": 1000
+          },
+          {
+            "event": "event/fault",
+            "from": "Startup",
+            "to": "Faulted",
+            "priority": 1000
+          },
+          {
+            "event": "event/fault",
+            "from": "Active",
+            "to": "Faulted",
+            "priority": 1000
+          },
+          {
+            "event": "event/fault",
+            "from": "Recovery",
+            "to": "Faulted",
+            "priority": 1000
+          },
+          {
+            "event": "event/timeout",
+            "from": "Faulted",
+            "to": "Idle",
+            "priority": 100
+          }
+        ]
+      }
+    },
+    {
+      "id": "effect/sabre/sabredawn/groundcracks",
+      "kind": "Effect",
+      "effect_def": {
+        "id": "effect/sabre/sabredawn/groundcracks",
+        "ttl_ticks": 25,
+        "cleanup": [
+          "OnOwnerDestroyed",
+          "OnOwnerEpochChange",
+          "OnTtlExpired"
+        ],
+        "required_capabilities": [
+          "cap/effect"
+        ],
+        "max_instances": 1
+      }
+    },
+    {
+      "id": "effect/sabre/sabredawn/wind_orbs",
+      "kind": "Effect",
+      "effect_def": {
+        "id": "effect/sabre/sabredawn/wind_orbs",
+        "ttl_ticks": 16,
+        "cleanup": [
+          "OnOwnerDestroyed",
+          "OnOwnerEpochChange",
+          "OnTtlExpired"
+        ],
+        "state_guards": [
+          {
+            "machine": "state_machine/sabre/action",
+            "states": [
+              "Startup",
+              "Active"
+            ]
+          }
+        ],
+        "required_capabilities": [
+          "cap/effect"
+        ],
+        "max_instances": 1
+      }
+    },
+    {
+      "id": "effect/sabre/sabredawn/wind_trails",
+      "kind": "Effect",
+      "effect_def": {
+        "id": "effect/sabre/sabredawn/wind_trails",
+        "ttl_ticks": 16,
+        "cleanup": [
+          "OnOwnerDestroyed",
+          "OnOwnerEpochChange",
+          "OnTtlExpired"
+        ],
+        "state_guards": [
+          {
+            "machine": "state_machine/sabre/action",
+            "states": [
+              "Startup",
+              "Active"
+            ]
+          }
+        ],
+        "required_capabilities": [
+          "cap/effect"
+        ],
+        "max_instances": 1
+      }
+    },
+    {
+      "id": "effect/sabre/sabredawn/slash",
+      "kind": "Effect",
+      "effect_def": {
+        "id": "effect/sabre/sabredawn/slash",
+        "ttl_ticks": 16,
+        "cleanup": [
+          "OnOwnerDestroyed",
+          "OnOwnerEpochChange",
+          "OnTtlExpired"
+        ],
+        "state_guards": [
+          {
+            "machine": "state_machine/sabre/action",
+            "states": [
+              "Startup",
+              "Active"
+            ]
+          }
+        ],
+        "required_capabilities": [
+          "cap/effect"
+        ],
+        "max_instances": 1
+      }
+    },
+    {
+      "id": "effect/sabre/sabredawn/hitbox",
+      "kind": "Effect",
+      "effect_def": {
+        "id": "effect/sabre/sabredawn/hitbox",
+        "ttl_ticks": 16,
+        "cleanup": [
+          "OnOwnerDestroyed",
+          "OnOwnerEpochChange",
+          "OnTtlExpired"
+        ],
+        "state_guards": [
+          {
+            "machine": "state_machine/sabre/action",
+            "states": [
+              "Startup",
+              "Active"
+            ]
+          }
+        ],
+        "required_capabilities": [
+          "cap/effect"
+        ],
+        "max_instances": 1
+      }
+    },
+    {
+      "id": "action/Dreaming",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Dreaming",
+        "attack": "attack/sabreDawn",
+        "animation": "animation/sabre/SabreDawn",
+        "cooldown_ticks": 60,
+        "timeline": {
+          "startup_ticks": 29,
+          "duration_ticks": 44,
+          "keyframes": [
+            {
+              "offset_ticks": 4,
+              "effects": [
+                "effect/sabre/sabredawn/groundcracks"
+              ],
+              "config": {
+                "sound/id": {
+                  "I64": 168514932
+                },
+                "sound/id/secondary": {
+                  "I64": 8388538969
+                },
+                "sound/volume": {
+                  "F64": 0.7
+                }
+              }
+            },
+            {
+              "offset_ticks": 29,
+              "effects": [
+                "effect/sabre/sabredawn/wind_orbs",
+                "effect/sabre/sabredawn/wind_trails",
+                "effect/sabre/sabredawn/slash",
+                "effect/sabre/sabredawn/hitbox"
+              ],
+              "events": [
+                "action/sabredawn/hitbox"
+              ],
+              "config": {
+                "hitbox/radius": {
+                  "F64": 15.0
+                },
+                "hitbox/offset_x": {
+                  "F64": 0.0
+                },
+                "hitbox/offset_y": {
+                  "F64": 0.0
+                },
+                "hitbox/offset_z": {
+                  "F64": -7.5
+                },
+                "hitbox/damage": {
+                  "I64": 15
+                },
+                "hitbox/stun": {
+                  "F64": 1.0
+                },
+                "dash/speed": {
+                  "F64": 60.0
+                },
+                "dash/duration": {
+                  "F64": 0.7
+                },
+                "dash/fadestart": {
+                  "F64": 0.3
+                },
+                "dash/steering": {
+                  "Bool": false
+                }
+              }
+            },
+            {
+              "offset_ticks": 44,
+              "events": [
+                "action/cancel/BlueHour"
+              ],
+              "cancel": {
+                "cancel": {
+                  "Only": "action/BlueHour"
+                },
+                "actionable": {
+                  "Only": "action/BlueHour"
+                }
+              }
+            }
+          ]
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "art"
+            },
+            "singles": {
+              "mouse.M1": "action/Dreaming"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.s",
+                  "second": "qwerty.a"
+                },
+                "action": "action/Dreaming"
+              }
+            ]
+          }
+        ],
+        "shortcuts": {
+          "mouse.M1": "action/BlueHour"
+        }
+      }
+    },
+    {
+      "id": "action/BlueHour",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/BlueHour",
+        "attack": "attack/intervention",
+        "animation": "animation/sabre/Intervention",
+        "cooldown_ticks": 1200,
+        "queueable": false,
+        "timeline": {
+          "startup_ticks": 6,
+          "duration_ticks": 40
+        }
+      }
+    },
+    {
+      "id": "action/LastDawn",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/LastDawn",
+        "attack": "attack/overhead",
+        "animation": "animation/sabre/SabreDawnOverhead",
+        "cooldown_ticks": 600,
+        "timeline": {
+          "startup_ticks": 9,
+          "duration_ticks": 99,
+          "keyframes": [
+            {
+              "offset_ticks": 69,
+              "events": [
+                "action/cancel/window"
+              ],
+              "cancel": {
+                "actionable": "Any",
+                "modes": [
+                  "PvE"
+                ],
+                "until_request": true
+              }
+            }
+          ]
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "aberrant"
+            },
+            "singles": {
+              "mouse.M1": "action/LastDawn"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.s",
+                  "second": "qwerty.w"
+                },
+                "action": "action/LastDawn"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/WaistSlash",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/WaistSlash",
+        "attack": "attack/waistSlash",
+        "animation": "animation/sabre/WaistSlash",
+        "cooldown_ticks": 420,
+        "timeline": {
+          "startup_ticks": 36,
+          "duration_ticks": 52
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "art"
+            },
+            "singles": {
+              "qwerty.z": "action/WaistSlash"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.a",
+                  "second": "qwerty.w"
+                },
+                "action": "action/WaistSlash"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.a",
+                  "second": "qwerty.w"
+                },
+                "action": "action/WaistSlash"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/Decimation",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Decimation",
+        "attack": "attack/decimation",
+        "animation": "animation/sabre/Decimation",
+        "cooldown_ticks": 420,
+        "timeline": {
+          "startup_ticks": 9,
+          "duration_ticks": 81
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "aberrant"
+            },
+            "singles": {
+              "qwerty.z": "action/Decimation"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.d",
+                  "second": "qwerty.a"
+                },
+                "action": "action/Decimation"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.d",
+                  "second": "qwerty.a"
+                },
+                "action": "action/Decimation"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/UpperSlash",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/UpperSlash",
+        "attack": "attack/forwardSlash",
+        "animation": "animation/sabre/ForwardSlash",
+        "cooldown_ticks": 120,
+        "timeline": {
+          "startup_ticks": 19,
+          "duration_ticks": 38
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "art"
+            },
+            "singles": {
+              "qwerty.x": "action/UpperSlash"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.s",
+                  "second": "qwerty.w"
+                },
+                "action": "action/UpperSlash"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/Bringer",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Bringer",
+        "attack": "attack/sabreBringer",
+        "animation": "animation/sabre/SabreBringer",
+        "cooldown_ticks": 420,
+        "timeline": {
+          "startup_ticks": 17,
+          "duration_ticks": 112
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "aberrant"
+            },
+            "singles": {
+              "qwerty.x": "action/Bringer"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.a",
+                  "second": "qwerty.d"
+                },
+                "action": "action/Bringer"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.a",
+                  "second": "qwerty.d"
+                },
+                "action": "action/Bringer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/ForwardStab",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/ForwardStab",
+        "attack": "attack/sabreStab",
+        "animation": "animation/sabre/SabreStab",
+        "cooldown_ticks": 240,
+        "timeline": {
+          "startup_ticks": 21,
+          "duration_ticks": 40
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "art"
+            },
+            "singles": {
+              "qwerty.c": "action/ForwardStab"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.d",
+                  "second": "qwerty.w"
+                },
+                "action": "action/ForwardStab"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.d",
+                  "second": "qwerty.w"
+                },
+                "action": "action/ForwardStab"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/Starlight",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Starlight",
+        "attack": "attack/starlight",
+        "animation": "animation/sabre/ForwardSlash",
+        "cooldown_ticks": 600,
+        "timeline": {
+          "startup_ticks": 2,
+          "duration_ticks": 64
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "aberrant"
+            },
+            "singles": {
+              "qwerty.c": "action/Starlight"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.d",
+                  "second": "qwerty.s"
+                },
+                "action": "action/Starlight"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.d",
+                  "second": "qwerty.s"
+                },
+                "action": "action/Starlight"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/Teatime",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Teatime",
+        "attack": "attack/teaTime",
+        "animation": "animation/sabre/TeaTime",
+        "cooldown_ticks": 1200,
+        "timeline": {
+          "startup_ticks": 2,
+          "duration_ticks": 105
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "art"
+            },
+            "singles": {
+              "qwerty.v": "action/Teatime"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "aberrant"
+            },
+            "singles": {
+              "qwerty.v": "action/Teatime"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.a",
+                  "second": "qwerty.s"
+                },
+                "action": "action/Teatime"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.a",
+                  "second": "qwerty.s"
+                },
+                "action": "action/Teatime"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/Mixture",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Mixture",
+        "attack": "attack/Mixture",
+        "animation": "animation/sabre/Mixture",
+        "cooldown_ticks": 300,
+        "timeline": {
+          "startup_ticks": 31,
+          "duration_ticks": 78
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.w",
+                  "second": "qwerty.d"
+                },
+                "action": "action/Mixture"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.w",
+                  "second": "qwerty.d"
+                },
+                "action": "action/Mixture"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/Stir",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Stir",
+        "attack": "attack/Stir",
+        "animation": "animation/sabre/Stir",
+        "cooldown_ticks": 1200,
+        "timeline": {
+          "startup_ticks": 33,
+          "duration_ticks": 106
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.s",
+                  "second": "qwerty.d"
+                },
+                "action": "action/Stir"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.s",
+                  "second": "qwerty.d"
+                },
+                "action": "action/Stir"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/SalvoMisery",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/SalvoMisery",
+        "attack": "attack/salvoMisery_SABRE_ARTS",
+        "animation": "animation/sabre/SalvoMiseryArt",
+        "cooldown_ticks": 600,
+        "manual_cooldown": true,
+        "cooldown_arm_event": "attack/salvoMisery_SABRE_ARTS/marked_followup_consumed",
+        "tags": [
+          "manual_cooldown"
+        ],
+        "timeline": {
+          "startup_ticks": 46,
+          "duration_ticks": 62,
+          "keyframes": [
+            {
+              "offset_ticks": 44,
+              "events": [
+                "action/cancel/SalvoMisery"
+              ],
+              "cancel": {
+                "cancel": {
+                  "Exclude": [
+                    "action/SalvoMisery"
+                  ]
+                },
+                "actionable": {
+                  "Exclude": [
+                    "action/SalvoMisery"
+                  ]
+                }
+              }
+            },
+            {
+              "offset_ticks": 61,
+              "events": [
+                "attack/salvoMisery_SABRE_ARTS/check_followup"
+              ]
+            }
+          ]
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "art"
+            },
+            "singles": {
+              "qwerty.f": "action/SalvoMisery"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.w",
+                  "second": "qwerty.s"
+                },
+                "action": "action/SalvoMisery"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/DustKick",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/DustKick",
+        "attack": "attack/salvoMisery_ABERRANT",
+        "animation": "animation/sabre/SalvoMiseryAberrant",
+        "cooldown_ticks": 600,
+        "timeline": {
+          "startup_ticks": 2,
+          "duration_ticks": 119
+        },
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "aberrant"
+            },
+            "singles": {
+              "qwerty.f": "action/DustKick"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.w",
+                  "second": "qwerty.a"
+                },
+                "action": "action/DustKick"
+              }
+            ]
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "chords": [
+              {
+                "chord": {
+                  "first": "qwerty.w",
+                  "second": "qwerty.a"
+                },
+                "action": "action/DustKick"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action/Taunt",
+      "kind": "Action",
+      "action_def": {
+        "id": "action/Taunt",
+        "attack": "attack/taunt",
+        "animation": "animation/sabre/ItemTaunt",
+        "cooldown_ticks": 0,
+        "queueable": false,
+        "tags": [
+          "taunt"
+        ],
+        "timeline": {
+          "startup_ticks": 27,
+          "duration_ticks": 134
+        },
+        "variants": [
+          {
+            "id": "action/Taunt/art",
+            "form": "art",
+            "attack": "attack/taunt",
+            "animation": "animation/sabre/ItemTaunt",
+            "timeline": {
+              "startup_ticks": 27,
+              "duration_ticks": 134
+            }
+          },
+          {
+            "id": "action/Taunt/aberrant/1",
+            "form": "aberrant",
+            "alternate_group": "taunt",
+            "attack": "attack/taunt",
+            "animation": "animation/sabre/AberrantTaunt",
+            "timeline": {
+              "startup_ticks": 2,
+              "duration_ticks": 96
+            }
+          },
+          {
+            "id": "action/Taunt/aberrant/2",
+            "form": "aberrant",
+            "alternate_group": "taunt",
+            "attack": "attack/taunt",
+            "animation": "animation/sabre/AberrantTaunt2",
+            "timeline": {
+              "startup_ticks": 3,
+              "duration_ticks": 103
+            }
+          }
+        ],
+        "bindings": [
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "art"
+            },
+            "singles": {
+              "qwerty.t": "action/Taunt"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvP",
+              "form": "aberrant"
+            },
+            "singles": {
+              "qwerty.t": "action/Taunt"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "art"
+            },
+            "singles": {
+              "qwerty.t": "action/Taunt"
+            }
+          },
+          {
+            "scope": {
+              "mode": "PvE",
+              "form": "aberrant"
+            },
+            "singles": {
+              "qwerty.t": "action/Taunt"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "model/sabre/tool",
+      "kind": "Model",
+      "provides": [
+        "cap/model/sabre/tool"
+      ],
+      "model_def": {
+        "id": "model/sabre/tool",
+        "anchor": "Handle",
+        "parts": [
+          {
+            "name": "Part",
+            "shape": "sphere",
+            "size": [
+              1.0,
+              1.0,
+              0.29999998
+            ],
+            "offset": [
+              0.0,
+              8.571912e-06,
+              1.3498536
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0,
+              5.5465473e-21,
+              1.0000002
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "sphere",
+            "size": [
+              1.0,
+              1.0,
+              0.09999999
+            ],
+            "offset": [
+              0.0,
+              6.5123795e-06,
+              -1.550049
+            ],
+            "rotation": [
+              0.70713425,
+              -0.7070793,
+              0.0,
+              0.7070794,
+              0.70713437,
+              5.5465473e-21,
+              2.2695697e-12,
+              5.0349205e-13,
+              1.0000002
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "cylinder",
+            "size": [
+              0.099999905,
+              0.8,
+              0.79999995
+            ],
+            "offset": [
+              0.0,
+              -2.1231494e-06,
+              -1.249878
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -1.0,
+              5.5465473e-21,
+              1.0000002,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "sphere",
+            "size": [
+              1.2,
+              1.4000001,
+              0.29999998
+            ],
+            "offset": [
+              0.0,
+              1.3961142e-05,
+              -1.4500734
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0,
+              5.5465473e-21,
+              1.0000002
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "sphere",
+            "size": [
+              1.0,
+              1.0,
+              0.29999998
+            ],
+            "offset": [
+              0.0,
+              -9.581009e-06,
+              -1.3499758
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0,
+              5.5465473e-21,
+              1.0000002
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Handle",
+            "shape": "sphere",
+            "size": [
+              0.59999996,
+              0.6,
+              2.8
+            ],
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0,
+              5.5465473e-21,
+              1.0000002
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "cylinder",
+            "size": [
+              0.099999905,
+              0.8,
+              0.79999995
+            ],
+            "offset": [
+              0.0,
+              1.1413437e-06,
+              1.2501223
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -1.0,
+              5.5465473e-21,
+              1.0000002,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "sphere",
+            "size": [
+              0.59999996,
+              0.6,
+              0.79999995
+            ],
+            "offset": [
+              0.0,
+              -1.3505799e-05,
+              -1.0000001
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0,
+              5.5465473e-21,
+              1.0000002
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "cylinder",
+            "size": [
+              0.19999981,
+              0.6,
+              0.59999996
+            ],
+            "offset": [
+              0.0,
+              9.054539e-06,
+              -1.0998536
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -1.0,
+              5.5465473e-21,
+              1.0000002,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "cylinder",
+            "size": [
+              0.19999981,
+              0.6,
+              0.59999996
+            ],
+            "offset": [
+              0.0,
+              -1.0036345e-05,
+              1.1000979
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -1.0,
+              5.5465473e-21,
+              1.0000002,
+              0.0,
+              1.0000002,
+              5.5465473e-21,
+              0.0
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "SwordRange",
+            "shape": "box",
+            "size": [
+              1.0,
+              9.0,
+              1.0
+            ],
+            "offset": [
+              0.0,
+              0.37320516,
+              -6.0651417
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.12304539,
+              0.9924012,
+              0.0,
+              -0.9924012,
+              0.12304539
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.6,
+            "mesh_scale": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "mesh",
+            "size": [
+              1.37313,
+              0.392385,
+              1.37313
+            ],
+            "offset": [
+              0.0,
+              -5.8611727e-06,
+              -1.300049
+            ],
+            "rotation": [
+              -1.0000002,
+              0.0,
+              0.0,
+              0.0,
+              -1.1920758e-07,
+              1.0000004,
+              0.0,
+              1.0000004,
+              -1.1921095e-07
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.0,
+            "mesh_asset": 1125478,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "mesh",
+            "size": [
+              0.7,
+              2.8004904,
+              0.6487182
+            ],
+            "offset": [
+              0.0,
+              -1.4897525e-05,
+              -0.19995122
+            ],
+            "rotation": [
+              -8.106232e-05,
+              8.106232e-05,
+              -1.0,
+              -1.0000002,
+              8.106233e-05,
+              8.106233e-05,
+              8.106233e-05,
+              1.0000002,
+              8.106233e-05
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.0,
+            "mesh_asset": 9753878,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "mesh",
+            "size": [
+              2.32,
+              1.16,
+              0.19999999
+            ],
+            "offset": [
+              0.0,
+              -0.35000977,
+              -0.050171528
+            ],
+            "rotation": [
+              -4.7683716e-05,
+              2.0824373e-06,
+              1.0,
+              0.08720245,
+              0.99619085,
+              2.0824377e-06,
+              -0.9961909,
+              0.08720245,
+              -4.7683727e-05
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.0,
+            "mesh_asset": 3270017,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Star",
+            "shape": "mesh",
+            "size": [
+              1.5000734,
+              0.0958908,
+              1.500072
+            ],
+            "offset": [
+              0.0,
+              1.9547007e-07,
+              1.237427
+            ],
+            "rotation": [
+              -0.70706034,
+              1.3381243e-05,
+              -0.7071532,
+              -0.7071534,
+              -3.230572e-05,
+              0.7070605,
+              -1.3381248e-05,
+              1.0000002,
+              3.2305725e-05
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.0,
+            "mesh_asset": 11376946,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Part",
+            "shape": "mesh",
+            "size": [
+              0.949914,
+              0.92612803,
+              0.93548
+            ],
+            "offset": [
+              0.0,
+              -9.79506e-06,
+              -0.95019543
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              -1.1920758e-07,
+              -1.0000004,
+              0.0,
+              1.0000004,
+              -1.1920758e-07
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.0,
+            "mesh_asset": 1031410,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "name": "Bigsword",
+            "shape": "mesh",
+            "size": [
+              1.251756,
+              1.09393,
+              11.71492
+            ],
+            "offset": [
+              0.0,
+              0.3000064,
+              -4.25
+            ],
+            "rotation": [
+              -4.7683716e-05,
+              1.0,
+              -2.0824373e-06,
+              0.9961909,
+              4.7683727e-05,
+              0.08720245,
+              0.08720245,
+              2.0824377e-06,
+              -0.9961909
+            ],
+            "color": [
+              128,
+              187,
+              219
+            ],
+            "transparency": 0.0,
+            "reflectance": 0.0,
+            "mesh_asset": 11442510,
+            "mesh_scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "slot/hand/right",
+      "kind": "Slot",
+      "provides": [
+        "cap/slot/hand"
+      ]
+    },
+    {
+      "id": "instance/sabre/tool",
+      "kind": "Prefab",
+      "provides": [
+        "cap/inventory/item/sabre"
+      ],
+      "prefab_def": {
+        "id": "instance/sabre/tool",
+        "class": "class/sabre",
+        "config_defaults": {
+          "source/instance": {
+            "Text": "instance/sabre/tool"
+          }
+        },
+        "slots": {
+          "slot/hand/right": "model/sabre/tool"
+        }
+      }
+    },
+    {
+      "id": "class/sabre",
+      "kind": "Class",
+      "requirements": [
+        "cap/action",
+        "cap/effect"
+      ],
+      "provides": [
+        "cap/class/sabre"
+      ],
+      "references": {
+        "config": "config/sabre/source",
+        "state_machine": "state_machine/sabre/action"
+      },
+      "state_machine": "state_machine/sabre/action",
+      "effects": [
+        "effect/sabre/sabredawn/groundcracks",
+        "effect/sabre/sabredawn/wind_orbs",
+        "effect/sabre/sabredawn/wind_trails",
+        "effect/sabre/sabredawn/slash",
+        "effect/sabre/sabredawn/hitbox"
+      ],
+      "actions": [
+        "action/Dreaming",
+        "action/BlueHour",
+        "action/LastDawn",
+        "action/WaistSlash",
+        "action/Decimation",
+        "action/UpperSlash",
+        "action/Bringer",
+        "action/ForwardStab",
+        "action/Starlight",
+        "action/Teatime",
+        "action/Mixture",
+        "action/Stir",
+        "action/SalvoMisery",
+        "action/DustKick",
+        "action/Taunt"
+      ]
+    },
+    {
+      "id": "state_machine/sabre/inventory",
+      "kind": "StateMachine",
+      "state_machine_def": {
+        "id": "state_machine/sabre/inventory",
+        "initial": "Empty",
+        "states": {
+          "Empty": {
+            "id": "Empty",
+            "kind": "Traversal"
+          },
+          "Equipped": {
+            "id": "Equipped",
+            "kind": "Traversal"
+          },
+          "Faulted": {
+            "id": "Faulted",
+            "kind": "Traversal",
+            "timeout_ticks": 1
+          },
+          "Recovering": {
+            "id": "Recovering",
+            "kind": "Traversal",
+            "timeout_ticks": 1
+          },
+          "Stowed": {
+            "id": "Stowed",
+            "kind": "Traversal"
+          }
+        },
+        "transitions": [
+          {
+            "event": "inventory/store",
+            "from": "Empty",
+            "to": "Stowed",
+            "priority": 100
+          },
+          {
+            "event": "inventory/store",
+            "from": "Stowed",
+            "to": "Stowed",
+            "priority": 90
+          },
+          {
+            "event": "inventory/equip",
+            "from": "Stowed",
+            "to": "Equipped",
+            "priority": 100
+          },
+          {
+            "event": "inventory/unequip",
+            "from": "Equipped",
+            "to": "Stowed",
+            "priority": 100
+          },
+          {
+            "event": "inventory/remove",
+            "from": "Stowed",
+            "to": "Empty",
+            "priority": 100
+          },
+          {
+            "event": "inventory/remove",
+            "from": "Equipped",
+            "to": "Empty",
+            "priority": 90
+          },
+          {
+            "event": "inventory/recover",
+            "from": "Faulted",
+            "to": "Recovering",
+            "priority": 100
+          },
+          {
+            "event": "event/timeout",
+            "from": "Faulted",
+            "to": "Recovering",
+            "priority": 90
+          },
+          {
+            "event": "event/timeout",
+            "from": "Recovering",
+            "to": "Stowed",
+            "priority": 90
+          },
+          {
+            "event": "event/fault",
+            "from": "Empty",
+            "to": "Faulted",
+            "priority": 1000
+          },
+          {
+            "event": "event/fault",
+            "from": "Stowed",
+            "to": "Faulted",
+            "priority": 1000
+          },
+          {
+            "event": "event/fault",
+            "from": "Equipped",
+            "to": "Faulted",
+            "priority": 1000
+          }
+        ]
+      }
+    },
+    {
+      "id": "inventory/sabre/hands",
+      "kind": "Inventory",
+      "requirements": [
+        "cap/inventory"
+      ],
+      "state_machine": "state_machine/sabre/inventory",
+      "inventory_def": {
+        "id": "inventory/sabre/hands",
+        "slots": {
+          "slot/hand/right": {
+            "id": "slot/hand/right",
+            "accepts": "cap/inventory/item/sabre",
+            "initial": "instance/sabre/tool",
+            "initial_state": "Stowed",
+            "allowed": [
+              "instance/sabre/tool"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "channel/sabre/system",
+      "kind": "TextChannel",
+      "requirements": [],
+      "provides": [
+        "cap/text"
+      ],
+      "config_defaults": {},
+      "references": {},
+      "state_machine": null,
+      "effects": [],
+      "actions": [],
+      "text_channel_def": {
+        "id": "channel/sabre/system",
+        "capacity": 64,
+        "max_text_bytes": 256,
+        "commands": [
+          {
+            "id": "command/sabre/help",
+            "names": [
+              "help",
+              "/h"
+            ],
+            "event": "event/text/help",
+            "requirements": []
+          }
+        ]
+      }
+    }
+  ],
+  "text_channels": []
+}

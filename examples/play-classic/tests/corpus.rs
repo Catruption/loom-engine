@@ -41,6 +41,27 @@ fn chaos_canyon_keeps_legacy_fidelity_counts() {
     // SurfaceType faces. These are authored source data, not simulation hacks.
     assert_eq!(map.joints.len(), 3149);
     assert_eq!(map.derived_surface_welds, 2545);
+
+    // Exact authored SurfaceType values in NormalId order:
+    // Right, Top, Back, Left, Bottom, Front. These are source data, not a
+    // renderer heuristic; each face's value drives both derived welds and the
+    // derived visual surface pattern.
+    let mut surfaces: [BTreeMap<u8, usize>; 6] = std::array::from_fn(|_| BTreeMap::new());
+    for part in &map.parts {
+        for (face, value) in part.surfaces.iter().enumerate() {
+            *surfaces[face].entry(*value).or_insert(0usize) += 1;
+        }
+    }
+    assert_eq!(surfaces[0], BTreeMap::from([(0, 2004), (1, 4), (2, 93)]));
+    assert_eq!(surfaces[1], BTreeMap::from([(0, 503), (2, 675), (3, 923)]));
+    assert_eq!(surfaces[2], BTreeMap::from([(0, 1995), (1, 13), (2, 93)]));
+    assert_eq!(surfaces[3], BTreeMap::from([(0, 1994), (1, 7), (2, 100)]));
+    assert_eq!(
+        surfaces[4],
+        BTreeMap::from([(0, 443), (1, 12), (2, 28), (3, 8), (4, 1610)])
+    );
+    assert_eq!(surfaces[5], BTreeMap::from([(0, 2012), (1, 18), (2, 71)]));
+
     assert_eq!(map.scripts.len(), 47);
     assert_eq!(map.tools.len(), 6);
     assert_eq!(map.decals.len(), 23);
@@ -70,6 +91,10 @@ fn chaos_canyon_keeps_legacy_fidelity_counts() {
     assert_eq!(scene.surface_layers.len(), 16);
     assert_eq!(scene.skipped_surface_layers, 7);
     assert_eq!(scene.attachment_count, 6, "each tool grip becomes a generic anchor");
+    assert!(
+        scene.parts.iter().zip(&map.parts).all(|(loaded, source)| loaded.surfaces == source.surfaces),
+        "authored SurfaceType values must survive the scene document"
+    );
 
     let authored = scene.parts.iter().filter(|part| part.anchored).count();
     assert_eq!(authored, 489);

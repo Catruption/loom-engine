@@ -6,6 +6,12 @@ use std::collections::{BTreeMap, HashMap};
 pub struct RelationId(u64);
 
 impl RelationId {
+    /// Rebuild an identity from storage or a decoded packet. Like
+    /// `Entity::from_parts`, this does not prove the relation is live.
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
     pub fn value(self) -> u64 {
         self.0
     }
